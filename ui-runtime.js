@@ -2102,6 +2102,56 @@
     }
   }
 
+  function makeArcFooterSvg(kind) {
+    if (kind === 'settings') {
+      return `<svg class="t3-cs-arc-svg" width="16" height="16" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+        <defs><linearGradient id="t3cs-ft-set" x1="0" y1="0" x2="1" y2="1"><stop offset="0%" stop-color="#94a3b8"/><stop offset="100%" stop-color="#475569"/></linearGradient></defs>
+        <path d="M10.3 3.2a1.8 1.8 0 0 1 3.4 0l.4 1.3a1.5 1.5 0 0 0 2.1.8l1.2-.7a1.8 1.8 0 0 1 2.4 2.4l-.7 1.2a1.5 1.5 0 0 0 .8 2.1l1.3.4a1.8 1.8 0 0 1 0 3.4l-1.3.4a1.5 1.5 0 0 0-.8 2.1l.7 1.2a1.8 1.8 0 0 1-2.4 2.4l-1.2-.7a1.5 1.5 0 0 0-2.1.8l-.4 1.3a1.8 1.8 0 0 1-3.4 0l-.4-1.3a1.5 1.5 0 0 0-2.1-.8l-1.2.7a1.8 1.8 0 0 1-2.4-2.4l.7-1.2a1.5 1.5 0 0 0-.8-2.1l-1.3-.4a1.8 1.8 0 0 1 0-3.4l1.3-.4a1.5 1.5 0 0 0 .8-2.1l-.7-1.2a1.8 1.8 0 0 1 2.4-2.4l1.2.7a1.5 1.5 0 0 0 2.1-.8l.4-1.3Z" fill="url(#t3cs-ft-set)" opacity="0.22" stroke="url(#t3cs-ft-set)" stroke-width="1.65"/>
+        <circle cx="12" cy="12" r="3.2" fill="#d97757"/>
+      </svg>`;
+    }
+    if (kind === 'pr') {
+      return `<svg class="t3-cs-arc-svg" width="16" height="16" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+        <defs><linearGradient id="t3cs-ft-pr" x1="0" y1="0" x2="1" y2="1"><stop offset="0%" stop-color="#a78bfa"/><stop offset="100%" stop-color="#6366f1"/></linearGradient></defs>
+        <path d="M6 9v9" stroke="url(#t3cs-ft-pr)" stroke-width="2" stroke-linecap="round"/>
+        <path d="M18 15v-4.5A3.5 3.5 0 0 0 14.5 7H12" stroke="url(#t3cs-ft-pr)" stroke-width="2" stroke-linecap="round"/>
+        <path d="M14 4.8 11.6 7l2.4 2.2" stroke="url(#t3cs-ft-pr)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+        <circle cx="6" cy="6.5" r="2.7" fill="url(#t3cs-ft-pr)"/>
+        <circle cx="18" cy="17.5" r="2.7" fill="url(#t3cs-ft-pr)"/>
+      </svg>`;
+    }
+    if (kind === 'issue') {
+      return `<svg class="t3-cs-arc-svg" width="16" height="16" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+        <defs><linearGradient id="t3cs-ft-iss" x1="0" y1="0" x2="1" y2="1"><stop offset="0%" stop-color="#34d399"/><stop offset="100%" stop-color="#059669"/></linearGradient></defs>
+        <circle cx="12" cy="12" r="8.8" fill="url(#t3cs-ft-iss)" opacity="0.18" stroke="url(#t3cs-ft-iss)" stroke-width="1.85"/>
+        <circle cx="12" cy="12" r="3" fill="url(#t3cs-ft-iss)"/>
+      </svg>`;
+    }
+    if (kind === 'usage') {
+      return `<svg class="t3-cs-arc-svg" width="16" height="16" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+        <rect x="4" y="12" width="4" height="8" rx="1.5" fill="#f59e0b"/>
+        <rect x="10" y="5" width="4" height="15" rx="1.5" fill="#d96543"/>
+        <rect x="16" y="9" width="4" height="11" rx="1.5" fill="#8b5cf6"/>
+      </svg>`;
+    }
+    if (kind === 'update') {
+      return `<svg class="t3-cs-arc-svg" width="15" height="15" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+        <defs><linearGradient id="t3cs-ft-upd" x1="0" y1="0" x2="1" y2="1"><stop offset="0%" stop-color="#38bdf8"/><stop offset="100%" stop-color="#2563eb"/></linearGradient></defs>
+        <path d="M20 11a8 8 0 0 0-13.7-5.6L4 7.7M4 4v3.8h3.8" stroke="url(#t3cs-ft-upd)" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"/>
+        <path d="M4 13a8 8 0 0 0 13.7 5.6L20 16.3M20 20v-3.8h-3.8" stroke="url(#t3cs-ft-upd)" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"/>
+      </svg>`;
+    }
+    if (kind === 'archive') {
+      return `<svg class="t3-cs-arc-svg" width="15" height="15" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+        <defs><linearGradient id="t3cs-ft-arc" x1="0" y1="0" x2="1" y2="1"><stop offset="0%" stop-color="#f59e6c"/><stop offset="100%" stop-color="#c9603b"/></linearGradient></defs>
+        <rect x="3" y="4" width="18" height="4.5" rx="1.6" fill="url(#t3cs-ft-arc)"/>
+        <path d="M4.5 9.5h15v8.2A2.3 2.3 0 0 1 17.2 20H6.8a2.3 2.3 0 0 1-2.3-2.3V9.5Z" fill="url(#t3cs-ft-arc)" opacity="0.24" stroke="url(#t3cs-ft-arc)" stroke-width="1.5"/>
+        <path d="M9.5 13.5h5" stroke="url(#t3cs-ft-arc)" stroke-width="1.8" stroke-linecap="round"/>
+      </svg>`;
+    }
+    return '';
+  }
+
   function syncSidebarArcIcons() {
     if (destroyed || cfg.sidebarRestyle === false) {
       document.querySelectorAll('.t3-cs-arc-svg, .t3-cs-arc-bubble, .t3-cs-arc-inline-host').forEach((n) => n.remove());
@@ -2111,6 +2161,8 @@
       });
       document.querySelectorAll('[data-t3-cs-arc-hidden]').forEach((n) => n.removeAttribute('data-t3-cs-arc-hidden'));
       document.querySelectorAll('[data-t3-cs-arc-btn]').forEach((n) => n.removeAttribute('data-t3-cs-arc-btn'));
+      document.querySelectorAll('[data-t3-cs-arc-foot-btn]').forEach((n) => n.removeAttribute('data-t3-cs-arc-foot-btn'));
+      document.querySelectorAll('[data-t3-cs-arc-foot-btn]').forEach((n) => n.removeAttribute('data-t3-cs-arc-foot-btn'));
       return;
     }
     const sb = document.querySelector('[data-slot="sidebar-inner"]');
@@ -2180,6 +2232,35 @@
         if (bub.getAttribute('data-state') !== state) {
           bub.setAttribute('data-state', state);
           bub.innerHTML = makeArcBubbleSvg(state);
+        }
+      }
+
+      // 3.5 Settled Shelf ("已收尾") Archive Box Icon
+      const settledBtn = sb.querySelector('[data-testid="sidebar-settled-shelf-toggle"]');
+      if (settledBtn && !settledBtn.querySelector(':scope > .t3-cs-arc-svg')) {
+        settledBtn.insertAdjacentHTML('afterbegin', makeArcFooterSvg('archive'));
+      }
+
+      // 3.6 Bottom Sidebar Footer Dock (Settings / PR / Issues / Usage / Check Updates)
+      const footer = sb.querySelector('[data-slot="sidebar-footer"]');
+      if (footer) {
+        const footBtns = footer.querySelectorAll('button');
+        for (const fb of footBtns) {
+          const aria = (fb.getAttribute('aria-label') || fb.getAttribute('title') || '').trim();
+          const svgCls = fb.querySelector('svg:not(.t3-cs-arc-svg)')?.getAttribute('class') || '';
+          let kind = '';
+          if (/设置|Settings/i.test(aria) || /lucide-settings/.test(svgCls)) kind = 'settings';
+          else if (/^PR$|Pull/i.test(aria) || /lucide-git-pull-request/.test(svgCls)) kind = 'pr';
+          else if (/issue/i.test(aria) || /lucide-circle-dot/.test(svgCls)) kind = 'issue';
+          else if (/用量|Usage/i.test(aria) || /lucide-chart-no-axes-column/.test(svgCls)) kind = 'usage';
+          else if (/更新|Update|Refresh/i.test(aria) || /lucide-refresh-cw/.test(svgCls)) kind = 'update';
+          if (!kind) continue;
+          if (fb.getAttribute('data-t3-cs-arc-foot-btn') !== kind) {
+            fb.setAttribute('data-t3-cs-arc-foot-btn', kind);
+          }
+          if (!fb.querySelector(':scope > .t3-cs-arc-svg')) {
+            fb.insertAdjacentHTML('beforeend', makeArcFooterSvg(kind));
+          }
         }
       }
     }
@@ -2410,6 +2491,7 @@
       });
       document.querySelectorAll('[data-t3-cs-arc-hidden]').forEach((n) => n.removeAttribute('data-t3-cs-arc-hidden'));
       document.querySelectorAll('[data-t3-cs-arc-btn]').forEach((n) => n.removeAttribute('data-t3-cs-arc-btn'));
+      document.querySelectorAll('[data-t3-cs-arc-foot-btn]').forEach((n) => n.removeAttribute('data-t3-cs-arc-foot-btn'));
       document.getElementById(SETTINGS_SEC_ID)?.remove();
     },
   };
