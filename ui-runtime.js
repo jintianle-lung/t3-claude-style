@@ -98,6 +98,7 @@
   }
 
   function detectHostOs() {
+    if (document.documentElement?.classList?.contains('electron-macos')) return 'mac';
     const raw = (navigator.userAgentData && navigator.userAgentData.platform) || navigator.platform || navigator.userAgent || '';
     if (/mac|darwin|iphone|ipad/i.test(raw)) return 'mac';
     if (/win/i.test(raw)) return 'win';
@@ -214,7 +215,7 @@
     function layout() {
       const w = canvasRoot.clientWidth;
       const h = canvasRoot.clientHeight;
-      const dpr = Math.min(window.devicePixelRatio || 1, 2);
+      const dpr = Math.min(window.devicePixelRatio || 1, 3);
       if (w <= 0 || h <= 0) return;
       if (w === state.width && h === state.height && dpr === state.dpr) return;
       const cols = Math.ceil(w / rippleCore.RIPPLE.cellWidth);
@@ -306,6 +307,10 @@
       const r0 = Math.floor((state.height * 0.36) / rippleCore.RIPPLE.cellHeight);
       state.waves.disturb(c0, r0);
     }
+    state.relayout = () => {
+      layout();
+      wake();
+    };
     state.refreshTheme = () => {
       state.field.invalidate();
       if (document.hidden && canvas.width > 0) drawFrame(performance.now());
@@ -956,7 +961,10 @@
   function syncCrab() {
     const host =
       cfg.mascot === 'crab' && mascotCore && crabAssets
-        ? document.querySelector('[data-slot="composer-host"]') || document.querySelector('[data-chat-composer-form="true"]')
+        ? document.querySelector('[data-workspace-area="conversation"] [data-slot="composer-host"]') ||
+          document.querySelector('[data-chat-canvas="true"] [data-slot="composer-host"]') ||
+          document.querySelector('[data-slot="composer-host"]:not([data-workspace-area="panel"] [data-slot="composer-host"])') ||
+          document.querySelector('[data-chat-composer-form="true"]:not([data-workspace-area="panel"] [data-chat-composer-form="true"])')
         : null;
     if (!host) {
       unmountCrab();
@@ -1174,7 +1182,7 @@
         const ctx = canvas.getContext('2d');
         if (!ctx) return;
         const cssW = Math.max(160, Math.round(canvas.clientWidth || 204));
-        const dpr = Math.max(1, Math.min(2, window.devicePixelRatio || 1));
+        const dpr = Math.max(1, Math.min(3, window.devicePixelRatio || 1));
         const wDev = Math.round(cssW * dpr);
         const hDev = Math.round(effortCore.BAND_H * dpr);
         if (canvas.width !== wDev || canvas.height !== hDev) {
@@ -1276,6 +1284,17 @@
       };
       track.addEventListener('pointerup', donePtr);
       track.addEventListener('pointercancel', donePtr);
+      track.addEventListener('keydown', (ev) => {
+        let next = -1;
+        if (ev.key === 'ArrowRight' || ev.key === 'ArrowUp') next = Math.min(count - 1, currentIdx + 1);
+        else if (ev.key === 'ArrowLeft' || ev.key === 'ArrowDown') next = Math.max(0, currentIdx - 1);
+        else if (ev.key === 'Home') next = 0;
+        else if (ev.key === 'End') next = count - 1;
+        if (next >= 0) {
+          ev.preventDefault();
+          applyVisual(next / maxIdx, next, true);
+        }
+      });
       chips.forEach((c) => {
         c.addEventListener('click', (ev) => {
           ev.stopPropagation();
@@ -1284,6 +1303,12 @@
         });
       });
 
+      wrap._syncExternalIdx = (newIdx) => {
+        if (activePtr) return;
+        if (newIdx !== currentIdx && newIdx >= 0 && newIdx < count) {
+          applyVisual(newIdx / maxIdx, newIdx, false);
+        }
+      };
       wrap._cleanup = () => {
         if (rafId) cancelAnimationFrame(rafId);
         rafId = 0;
@@ -1584,7 +1609,7 @@
           galaxyRaf = 0;
           return;
         }
-        const dpr = Math.min(2, window.devicePixelRatio || 1);
+        const dpr = Math.min(3, window.devicePixelRatio || 1);
         const w = track.clientWidth || 280;
         const h = track.clientHeight || (isCompact ? 36 : 28);
         const rw = Math.round(w * dpr);
@@ -1684,16 +1709,21 @@
       document.querySelector('[data-chat-provider-model-picker="true"]');
     if (!targetAnchor) return;
     const ancRect = targetAnchor.getBoundingClientRect();
-    const compEl = document.querySelector('[data-slot="composer-host"]');
+    const compEl =
+      (targetAnchor.closest && targetAnchor.closest('[data-slot="composer-host"]')) ||
+      document.querySelector('[data-slot="composer-host"]');
     const compRect = compEl ? compEl.getBoundingClientRect() : null;
     const posEl = (popupEl.closest && popupEl.closest('[data-slot="popover-positioner"]')) || popupEl.parentElement;
     const posRect = posEl ? posEl.getBoundingClientRect() : popupEl.getBoundingClientRect();
-    const w = floatingEl.offsetWidth || 296;
+    const w = floatingEl.offsetWidth || Math.min(296, window.innerWidth - 24);
     const h = floatingEl.offsetHeight || 98;
     const idealRight = compRect ? Math.min(compRect.right - 10, ancRect.right + 86) : ancRect.right + 72;
     const desiredLeft = Math.max(12, Math.min(window.innerWidth - w - 12, idealRight - w));
-    const desiredBottom = ancRect.top - 10;
-    const desiredTop = Math.max(12, desiredBottom - h);
+    const aboveTop = ancRect.top - 10 - h;
+    const desiredTop =
+      aboveTop >= 12
+        ? aboveTop
+        : Math.max(12, Math.min(window.innerHeight - h - 12, ancRect.bottom + 10));
     const dx = Math.round(desiredLeft - posRect.left);
     const dy = Math.round(desiredTop - posRect.top);
     popupEl.style.setProperty('position', 'relative', 'important');
@@ -1849,48 +1879,49 @@
   }
 
   function syncComposerBadges() {
-    const picker = document.querySelector('[data-chat-provider-model-picker="true"]');
-    if (!picker) return;
-    bindSplitModelPicker(picker);
+    const pickers = document.querySelectorAll('[data-chat-provider-model-picker="true"]');
+    for (const picker of pickers) {
+      bindSplitModelPicker(picker);
 
-    const label = picker.querySelector('[data-composer-control-label="true"]');
-    const iconEl = picker.querySelector('[data-chat-provider-model-picker-icon="true"]');
-    const modelNameEl = picker.querySelector('[data-chat-provider-model-picker-label="true"]');
-    if (!label) {
-      picker.removeAttribute('data-t3-cs-split');
-      if (modelNameEl) modelNameEl.removeAttribute('data-t3-cs-model-zone');
-      return;
-    }
+      const label = picker.querySelector('[data-composer-control-label="true"]');
+      const iconEl = picker.querySelector('[data-chat-provider-model-picker-icon="true"]');
+      const modelNameEl = picker.querySelector('[data-chat-provider-model-picker-label="true"]');
+      if (!label) {
+        picker.removeAttribute('data-t3-cs-split');
+        if (modelNameEl) modelNameEl.removeAttribute('data-t3-cs-model-zone');
+        continue;
+      }
 
-    const txt = (label.textContent || '').trim().toLowerCase();
-    let lvl = '';
-    if (/\bultra\b/.test(txt)) lvl = 'ultra';
-    else if (/\bmax\b/.test(txt)) lvl = 'max';
-    else if (/\bextra\b|\bxhigh\b/.test(txt)) lvl = 'xhigh';
-    else if (/\bhigh\b/.test(txt)) lvl = 'high';
-    else if (/\bmed(?:ium)?\b/.test(txt)) lvl = 'medium';
-    else if (/\blow\b|\bmin(?:imal)?\b/.test(txt)) lvl = 'low';
+      const txt = (label.textContent || '').trim().toLowerCase();
+      let lvl = '';
+      if (/\bultra\b/.test(txt)) lvl = 'ultra';
+      else if (/\bmax\b/.test(txt)) lvl = 'max';
+      else if (/\bextra\b|\bxhigh\b/.test(txt)) lvl = 'xhigh';
+      else if (/\bhigh\b/.test(txt)) lvl = 'high';
+      else if (/\bmed(?:ium)?\b/.test(txt)) lvl = 'medium';
+      else if (/\blow\b|\bmin(?:imal)?\b/.test(txt)) lvl = 'low';
 
-    const effortWrap = label.parentElement;
-    if (lvl) {
-      if (label.getAttribute('data-t3-cs-effort') !== lvl) label.setAttribute('data-t3-cs-effort', lvl);
-      if (picker.getAttribute('data-t3-cs-split') !== '1') picker.setAttribute('data-t3-cs-split', '1');
-      if (effortWrap && effortWrap !== picker && effortWrap.getAttribute('data-t3-cs-effort-zone') !== '1') {
-        effortWrap.setAttribute('data-t3-cs-effort-zone', '1');
-        effortWrap.title = getLang() === 'en' ? 'Click to adjust reasoning effort' : '点击调节推理等级';
+      const effortWrap = label.parentElement;
+      if (lvl) {
+        if (label.getAttribute('data-t3-cs-effort') !== lvl) label.setAttribute('data-t3-cs-effort', lvl);
+        if (picker.getAttribute('data-t3-cs-split') !== '1') picker.setAttribute('data-t3-cs-split', '1');
+        if (effortWrap && effortWrap !== picker && effortWrap.getAttribute('data-t3-cs-effort-zone') !== '1') {
+          effortWrap.setAttribute('data-t3-cs-effort-zone', '1');
+          effortWrap.title = getLang() === 'en' ? 'Click to adjust reasoning effort' : '点击调节推理等级';
+        }
+        if (modelNameEl && modelNameEl.getAttribute('data-t3-cs-model-zone') !== '1') {
+          modelNameEl.setAttribute('data-t3-cs-model-zone', '1');
+          modelNameEl.title = getLang() === 'en' ? 'Click to switch provider & model' : '点击切换 Provider 与模型';
+        }
+        if (iconEl && !iconEl.hasAttribute('title')) {
+          iconEl.title = getLang() === 'en' ? 'Click to switch provider & model' : '点击切换 Provider 与模型';
+        }
+      } else {
+        if (label.hasAttribute('data-t3-cs-effort')) label.removeAttribute('data-t3-cs-effort');
+        picker.removeAttribute('data-t3-cs-split');
+        if (effortWrap) effortWrap.removeAttribute('data-t3-cs-effort-zone');
+        if (modelNameEl) modelNameEl.removeAttribute('data-t3-cs-model-zone');
       }
-      if (modelNameEl && modelNameEl.getAttribute('data-t3-cs-model-zone') !== '1') {
-        modelNameEl.setAttribute('data-t3-cs-model-zone', '1');
-        modelNameEl.title = getLang() === 'en' ? 'Click to switch provider & model' : '点击切换 Provider 与模型';
-      }
-      if (iconEl && !iconEl.hasAttribute('title')) {
-        iconEl.title = getLang() === 'en' ? 'Click to switch provider & model' : '点击切换 Provider 与模型';
-      }
-    } else {
-      if (label.hasAttribute('data-t3-cs-effort')) label.removeAttribute('data-t3-cs-effort');
-      picker.removeAttribute('data-t3-cs-split');
-      if (effortWrap) effortWrap.removeAttribute('data-t3-cs-effort-zone');
-      if (modelNameEl) modelNameEl.removeAttribute('data-t3-cs-model-zone');
     }
   }
 
@@ -2020,6 +2051,7 @@
     const container = scroll?.firstElementChild;
     if (!container) return;
 
+    const isEn = getLang() === 'en';
     const existing = document.getElementById(SETTINGS_SEC_ID);
     if (existing && container.contains(existing)) {
       existing.querySelectorAll('button[data-t3-cs-key]').forEach((btn) => {
@@ -2038,77 +2070,91 @@
     const rows = [
       {
         key: 'palette',
-        title: '视觉配色方案',
-        desc: 'Claude 暖陶土高对比（深/浅双色）、Obsidian 深蓝，或跟随 T3 原生主题。',
+        title: isEn ? 'Color Palette' : '视觉配色方案',
+        desc: isEn
+          ? 'Warm-linen Claude high-contrast (dark/light), Obsidian slate-blue, or follow T3 native.'
+          : 'Claude 暖陶土高对比（深/浅双色）、Obsidian 深蓝，或跟随 T3 原生主题。',
         opts: [
           ['claude', 'Claude'],
           ['obsidian', 'Obsidian'],
-          ['host', '跟随 T3'],
+          ['host', isEn ? 'Native' : '跟随 T3'],
         ],
       },
       {
         key: 'homeLayout',
-        title: '新会话 Studio 仪表盘',
-        desc: '在新建会话页面展示实时 Token 用量概览、32×7 活跃热力图与模型堆叠柱状图。',
+        title: isEn ? 'Studio Usage Dashboard' : '新会话 Studio 仪表盘',
+        desc: isEn
+          ? 'Display live token rollup, 32×7 activity heatmap, and stacked model chart on new-chat home.'
+          : '在新建会话页面展示实时 Token 用量概览、32×7 活跃热力图与模型堆叠柱状图。',
         opts: [
-          ['studio', '开启'],
-          ['off', '关闭'],
+          ['studio', isEn ? 'On' : '开启'],
+          ['off', isEn ? 'Off' : '关闭'],
         ],
       },
       {
         key: 'homeRipple',
-        title: '新会话 ASCII 水波纹动效',
-        desc: '新会话背景字符矩阵，点击空白区域触发平滑水波纹扩散。',
+        title: isEn ? 'ASCII Matrix Ripple' : '新会话 ASCII 水波纹动效',
+        desc: isEn
+          ? 'Interactive glyph matrix backdrop on new-chat home; click blank space to ripple.'
+          : '新会话背景字符矩阵，点击空白区域触发平滑水波纹扩散。',
         opts: [
-          [true, '开启'],
-          [false, '关闭'],
+          [true, isEn ? 'On' : '开启'],
+          [false, isEn ? 'Off' : '关闭'],
         ],
       },
       {
         key: 'effortSliderStyle',
-        title: '模型思考深度滑块',
-        desc: '点击模型右侧档位即可独立呼出，支持 4 套炫酷动效滑块或原生列表自由切换。',
+        title: isEn ? 'Reasoning Effort Slider' : '模型思考深度滑块',
+        desc: isEn
+          ? 'Click the effort pill on the model selector to open one of 4 animated sliders or the native list.'
+          : '点击模型右侧档位即可独立呼出，支持 4 套炫酷动效滑块或原生列表自由切换。',
         opts: [
-          ['chatgpt', 'Codex 星空'],
-          ['galaxy', '银河星云'],
-          ['comet', '彗尾光带'],
-          ['claude', 'Claude 像素'],
-          ['native', '原生列表'],
+          ['chatgpt', isEn ? 'Codex Starry' : 'Codex 星空'],
+          ['galaxy', isEn ? 'Galaxy' : '银河星云'],
+          ['comet', isEn ? 'Comet' : '彗尾光带'],
+          ['claude', isEn ? 'Claude Matrix' : 'Claude 像素'],
+          ['native', isEn ? 'Native' : '原生列表'],
         ],
       },
       {
         key: 'mascot',
-        title: '像素小螃蟹桌宠 (Clawd)',
-        desc: '输入框右上角 19 态交互小螃蟹（戳一戳、连点 4 下挠痒痒、拖拽摇晃、运行/打字联动）。',
+        title: isEn ? 'Pixel Crab Mascot (Clawd)' : '像素小螃蟹桌宠 (Clawd)',
+        desc: isEn
+          ? '19-animation interactive pixel crab perched on the composer (poke, tickle, drag, live status).'
+          : '输入框右上角 19 态交互小螃蟹（戳一戳、连点 4 下挠痒痒、拖拽摇晃、运行/打字联动）。',
         opts: [
-          ['crab', '开启'],
-          ['off', '关闭'],
+          ['crab', isEn ? 'On' : '开启'],
+          ['off', isEn ? 'Off' : '关闭'],
         ],
       },
       {
         key: 'smoothCaret',
-        title: '丝滑滑动光标',
-        desc: '输入框打字时启用缓动跟手光标动画（自动兼容中文输入法）。',
+        title: isEn ? 'Smooth Gliding Caret' : '丝滑滑动光标',
+        desc: isEn
+          ? 'Smooth interpolated typing caret in the composer (IME-safe).'
+          : '输入框打字时启用缓动跟手光标动画（自动兼容中文输入法）。',
         opts: [
-          [true, '开启'],
-          [false, '关闭'],
+          [true, isEn ? 'On' : '开启'],
+          [false, isEn ? 'Off' : '关闭'],
         ],
       },
       {
         key: 'sidebarRestyle',
-        title: '侧边栏陶土激活条',
-        desc: '当前会话左侧显示 AGY Claude 风格暖陶土指示条。',
+        title: isEn ? 'Arc 3D Sidebar & Tree' : 'Arc 立体侧边栏与树线',
+        desc: isEn
+          ? 'Arc 3D gradient folders, curved elbow tree lines, liquid chat bubbles & glass footer dock.'
+          : '启用 Arc 3D 立体彩绘文件夹、圆角 L 形树线、液态对话气泡与底栏玻璃图标。',
         opts: [
-          [true, '开启'],
-          [false, '关闭'],
+          [true, isEn ? 'On' : '开启'],
+          [false, isEn ? 'Off' : '关闭'],
         ],
       },
     ];
 
     sec.innerHTML = `
       <div class="t3-cs-set-heading">
-        <h2>AGY Claude Style 视觉增强</h2>
-        <span class="t3-cs-set-badge">实时热生效</span>
+        <h2>${isEn ? 'T3 Claude Style Enhancements' : 'AGY Claude Style 视觉增强'}</h2>
+        <span class="t3-cs-set-badge">${isEn ? 'Live Hot-Reload' : '实时热生效'}</span>
       </div>
       <div class="t3-cs-set-card"></div>
     `;
@@ -2335,7 +2381,6 @@
       document.querySelectorAll('[data-t3-cs-arc-hidden]').forEach((n) => n.removeAttribute('data-t3-cs-arc-hidden'));
       document.querySelectorAll('[data-t3-cs-arc-btn]').forEach((n) => n.removeAttribute('data-t3-cs-arc-btn'));
       document.querySelectorAll('[data-t3-cs-arc-foot-btn]').forEach((n) => n.removeAttribute('data-t3-cs-arc-foot-btn'));
-      document.querySelectorAll('[data-t3-cs-arc-foot-btn]').forEach((n) => n.removeAttribute('data-t3-cs-arc-foot-btn'));
       return;
     }
     const sb = document.querySelector('[data-slot="sidebar-inner"]');
@@ -2366,7 +2411,26 @@
         }
       }
 
-      // 2. Project Folders (including newly created projects with <img> favicons AND 无项目)
+      // 2. Project Folders & Draft Project Badge (including newly created projects with <img> favicons AND 无项目)
+      const draftRow = sb.querySelector('[data-testid="sidebar-draft-row"]');
+      if (draftRow) {
+        const draftIcon =
+          draftRow.querySelector('[data-slot="project-monogram"]') ||
+          draftRow.querySelector('img:not(.t3-cs-arc-svg)');
+        if (draftIcon) {
+          const titleSpan = Array.from(draftIcon.parentElement?.children || []).find(
+            (ch) =>
+              ch !== draftIcon &&
+              !ch.classList.contains('t3-cs-arc-inline-host') &&
+              ch.tagName === 'SPAN' &&
+              !ch.hasAttribute('aria-hidden') &&
+              (ch.textContent || '').trim()
+          );
+          const draftTitle = (titleSpan?.textContent || 'workspace').trim();
+          const palIdx = paletteForProjectTitle(draftTitle);
+          mountArcIconOnNode(draftIcon, `draft-folder-${palIdx}`, makeArcFolderSvg(palIdx, false));
+        }
+      }
       const folders = sb.querySelectorAll('[data-testid="sidebar-project-folder"] > button[data-sidebar-row]');
       for (const btn of folders) {
         const iconHost =
@@ -2498,10 +2562,15 @@
   function syncCanvasViewportFit() {
     const html = document.documentElement;
     if (!html) return;
-    const canvas = document.querySelector('[data-chat-canvas="true"]');
-    const cramped = Boolean(canvas && (canvas.clientHeight < 510 || canvas.clientWidth < 470));
+    const conv = document.querySelector('[data-workspace-area="conversation"]') || document.querySelector('[data-chat-canvas="true"]');
+    const w = conv ? conv.clientWidth : window.innerWidth;
+    const h = conv ? conv.clientHeight : window.innerHeight;
+    const cramped = Boolean(conv && (h < 490 || w < 450));
+    const compact = Boolean(conv && !cramped && (h < 630 || w < 580));
     if (cramped) html.setAttribute('data-t3-cs-canvas-cramped', '1');
     else html.removeAttribute('data-t3-cs-canvas-cramped');
+    if (compact) html.setAttribute('data-t3-cs-home-density', 'compact');
+    else html.removeAttribute('data-t3-cs-home-density');
   }
 
   function runSync() {
@@ -2509,12 +2578,18 @@
     applyRootAttrs();
     syncCanvasViewportFit();
     syncRipple();
+    if (rippleMount && typeof rippleMount.relayout === 'function') rippleMount.relayout();
     renderHomePanel(false);
     syncCrab();
     syncModelPickerEffort();
     syncComposerBadges();
     syncSidebarArcIcons();
     ensureSettingsSection();
+    const floatingEl = document.querySelector('.t3-cs-effort-floating');
+    if (floatingEl) {
+      const popupEl = floatingEl.closest('[data-slot="popover-popup"]');
+      if (popupEl) positionFloatingEffort(floatingEl, popupEl, effortStealthAnchor);
+    }
   }
 
   function scheduleSync() {
@@ -2593,8 +2668,35 @@
     }, 60);
   };
 
+  let dprMedia = null;
+  const watchDpr = () => {
+    if (destroyed || typeof matchMedia !== 'function') return;
+    if (dprMedia) {
+      try {
+        dprMedia.removeEventListener('change', onDprChange);
+      } catch {}
+    }
+    dprMedia = matchMedia(`(resolution: ${window.devicePixelRatio || 1}dppx)`);
+    try {
+      dprMedia.addEventListener('change', onDprChange, { once: true });
+    } catch {}
+  };
+  const onDprChange = () => {
+    if (destroyed) return;
+    watchDpr();
+    if (rippleMount && typeof rippleMount.relayout === 'function') rippleMount.relayout();
+    queueSmoothCaret(false);
+    scheduleSync();
+  };
+  watchDpr();
+
+  const onWindowResize = () => {
+    scheduleSync();
+    queueSmoothCaret(false);
+  };
+
   window.addEventListener('hashchange', onHashChange);
-  window.addEventListener('resize', scheduleSync);
+  window.addEventListener('resize', onWindowResize);
   document.addEventListener('input', onInput, true);
   document.addEventListener('selectionchange', onSelChange);
   document.addEventListener('keyup', onKeyUp, true);
@@ -2649,7 +2751,12 @@
       if (pollTimer) clearInterval(pollTimer);
       mo.disconnect();
       window.removeEventListener('hashchange', onHashChange);
-      window.removeEventListener('resize', scheduleSync);
+      window.removeEventListener('resize', onWindowResize);
+      if (dprMedia) {
+        try {
+          dprMedia.removeEventListener('change', onDprChange);
+        } catch {}
+      }
       document.removeEventListener('input', onInput, true);
       document.removeEventListener('selectionchange', onSelChange);
       document.removeEventListener('keyup', onKeyUp, true);
@@ -2677,6 +2784,12 @@
       document.querySelectorAll('[data-t3-cs-arc-hidden]').forEach((n) => n.removeAttribute('data-t3-cs-arc-hidden'));
       document.querySelectorAll('[data-t3-cs-arc-btn]').forEach((n) => n.removeAttribute('data-t3-cs-arc-btn'));
       document.querySelectorAll('[data-t3-cs-arc-foot-btn]').forEach((n) => n.removeAttribute('data-t3-cs-arc-foot-btn'));
+      document.querySelectorAll('[data-t3-cs-split]').forEach((n) => n.removeAttribute('data-t3-cs-split'));
+      document.querySelectorAll('[data-t3-cs-effort-zone]').forEach((n) => n.removeAttribute('data-t3-cs-effort-zone'));
+      document.querySelectorAll('[data-t3-cs-model-zone]').forEach((n) => n.removeAttribute('data-t3-cs-model-zone'));
+      document.querySelectorAll('[data-t3-cs-effort]').forEach((n) => n.removeAttribute('data-t3-cs-effort'));
+      document.documentElement?.removeAttribute('data-t3-cs-canvas-cramped');
+      document.documentElement?.removeAttribute('data-t3-cs-home-density');
       document.getElementById(SETTINGS_SEC_ID)?.remove();
     },
   };

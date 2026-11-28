@@ -180,6 +180,25 @@ test('CLI builds valid escaped macOS LaunchAgent plist with PATH, ThrottleInterv
 test('REMOVE_EXPRESSION cleans up data-t3-cs-os along with all injected attributes', () => {
   assert.match(cdp.REMOVE_EXPRESSION, /'data-t3-cs-os'/);
   assert.match(cdp.REMOVE_EXPRESSION, /'data-t3-cs-style'/);
+  assert.match(cdp.REMOVE_EXPRESSION, /'data-t3-cs-effort-stealth'/);
+  assert.match(cdp.REMOVE_EXPRESSION, /'data-t3-cs-split'/);
+  assert.match(cdp.REMOVE_EXPRESSION, /'data-t3-cs-arc-btn'/);
+});
+
+test('ui-runtime handles multiple model pickers (center + right side-chat panel)', () => {
+  const src = fs.readFileSync(path.join(__dirname, '..', 'ui-runtime.js'), 'utf8');
+  assert.match(src, /querySelectorAll\('\[data-chat-provider-model-picker="true"\]'\)/);
+  assert.match(src, /targetAnchor\.closest\('\[data-slot="composer-host"\]'\)/);
+});
+
+test('ui-runtime & style.css support macOS detection and responsive zoom/resolution density', () => {
+  const runtime = fs.readFileSync(path.join(__dirname, '..', 'ui-runtime.js'), 'utf8');
+  const css = fs.readFileSync(path.join(__dirname, '..', 'style.css'), 'utf8');
+  assert.match(runtime, /electron-macos/);
+  assert.match(runtime, /data-t3-cs-home-density/);
+  assert.match(runtime, /dppx/);
+  assert.match(css, /justify-content:\s*safe center/);
+  assert.match(css, /data-t3-cs-home-density="compact"/);
 });
 
 test('macOS .command scripts and install.sh use LF line endings and bash shebang', () => {

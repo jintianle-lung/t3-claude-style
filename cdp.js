@@ -8,7 +8,7 @@ const { execFileSync, spawn } = require('child_process');
 const { loadT3UsageRecords } = require('./t3-usage-loader');
 
 const STYLE_ID = 't3-claude-style-css';
-const PLUGIN_VERSION = '1.2.0';
+const PLUGIN_VERSION = '1.2.1';
 const SETTING_BINDING = '__t3ClaudeStyleSetting';
 const MAC_BUNDLE_ID = 'com.t3tools.t3code';
 const IS_MAC = process.platform === 'darwin';
@@ -346,20 +346,36 @@ const REMOVE_EXPRESSION = `(() => {
       'data-t3-cs-sidebar',
       'data-t3-cs-effort-accent',
       'data-t3-cs-effort-style',
+      'data-t3-cs-effort-stealth',
       'data-t3-cs-lang',
       'data-t3-cs-os',
       'data-t3-cs-canvas-cramped',
+      'data-t3-cs-home-density',
     ].forEach((a) => root.removeAttribute(a));
   }
   const nodes = document.querySelectorAll(
-    'style#${STYLE_ID}, .t3-cs-home-panel-seat, .t3-cs-ripple-host, .t3-cs-ripple-canvas, .t3-cs-crab, .t3-cs-effort-inline, .t3-cs-effort-popover, .t3-cs-smooth-caret, #t3-cs-settings-sec'
+    'style#${STYLE_ID}, .t3-cs-home-panel-seat, .t3-cs-ripple-host, .t3-cs-ripple-canvas, .t3-cs-crab, .t3-cs-effort-inline, .t3-cs-effort-floating, .t3-cs-effort-popover, .t3-cs-smooth-caret, .t3-cs-arc-svg, .t3-cs-arc-bubble, .t3-cs-arc-inline-host, #t3-cs-settings-sec'
   );
   nodes.forEach((n) => n.remove());
-  document.querySelectorAll('[data-t3-cs-effort-wrapped]').forEach((el) => el.removeAttribute('data-t3-cs-effort-wrapped'));
-  document.querySelectorAll('[data-t3-cs-crab-anchor]').forEach((el) => el.removeAttribute('data-t3-cs-crab-anchor'));
-  document.querySelectorAll('[data-t3-cs-caret-host]').forEach((el) => el.removeAttribute('data-t3-cs-caret-host'));
-  document.querySelectorAll('[data-t3-cs-smooth-caret]').forEach((el) => el.removeAttribute('data-t3-cs-smooth-caret'));
-  document.querySelectorAll('[data-t3-cs-effort]').forEach((el) => el.removeAttribute('data-t3-cs-effort'));
+  [
+    'data-t3-cs-effort-wrapped',
+    'data-t3-cs-crab-anchor',
+    'data-t3-cs-caret-host',
+    'data-t3-cs-smooth-caret',
+    'data-t3-cs-effort',
+    'data-t3-cs-split',
+    'data-t3-cs-effort-zone',
+    'data-t3-cs-model-zone',
+    'data-t3-cs-home-stage',
+    'data-t3-cs-stealth-popup',
+    'data-t3-cs-arc-host',
+    'data-t3-cs-arc-sig',
+    'data-t3-cs-arc-hidden',
+    'data-t3-cs-arc-btn',
+    'data-t3-cs-arc-foot-btn',
+  ].forEach((attr) => {
+    document.querySelectorAll('[' + attr + ']').forEach((el) => el.removeAttribute(attr));
+  });
   return { removed: nodes.length };
 })()`;
 
