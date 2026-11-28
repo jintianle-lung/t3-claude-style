@@ -2558,18 +2558,32 @@
   // ── 8. Sync Scheduler & Observers ──────────────────────────────────────
   let syncTimer = null;
   let pollTimer = null;
+  let canvasRo = null;
+  let observedCanvasEl = null;
 
   function syncCanvasViewportFit() {
     const html = document.documentElement;
     if (!html) return;
-    const conv = document.querySelector('[data-workspace-area="conversation"]') || document.querySelector('[data-chat-canvas="true"]');
-    const w = conv ? conv.clientWidth : window.innerWidth;
-    const h = conv ? conv.clientHeight : window.innerHeight;
-    const cramped = Boolean(conv && (h < 490 || w < 450));
-    const compact = Boolean(conv && !cramped && (h < 630 || w < 580));
+    const canvas = document.querySelector('[data-chat-canvas="true"]') || document.querySelector('[data-workspace-area="conversation"]');
+    if (canvas && canvas !== observedCanvasEl && typeof ResizeObserver === 'function') {
+      if (canvasRo) canvasRo.disconnect();
+      observedCanvasEl = canvas;
+      canvasRo = new ResizeObserver(() => scheduleSync());
+      canvasRo.observe(canvas);
+    }
+    const h = canvas ? canvas.clientHeight : window.innerHeight;
+    const w = canvas ? canvas.clientWidth : window.innerWidth;
+    const stageEl = document.querySelector('[data-t3-cs-home-stage="1"]') || document.querySelector('[data-slot="composer-host"]');
+    const stageW = stageEl && stageEl.clientWidth > 0 ? stageEl.clientWidth : w;
+
+    const cramped = Boolean(canvas && (h < 360 || w < 360));
+    const slim = Boolean(canvas && !cramped && (h < 515 || stageW < 450));
+    const compact = Boolean(canvas && !cramped && !slim && (h < 690 || stageW < 640));
+
     if (cramped) html.setAttribute('data-t3-cs-canvas-cramped', '1');
     else html.removeAttribute('data-t3-cs-canvas-cramped');
-    if (compact) html.setAttribute('data-t3-cs-home-density', 'compact');
+    if (slim) html.setAttribute('data-t3-cs-home-density', 'slim');
+    else if (compact) html.setAttribute('data-t3-cs-home-density', 'compact');
     else html.removeAttribute('data-t3-cs-home-density');
   }
 
@@ -2749,6 +2763,11 @@
       destroyed = true;
       if (syncTimer) clearTimeout(syncTimer);
       if (pollTimer) clearInterval(pollTimer);
+      if (canvasRo) {
+        canvasRo.disconnect();
+        canvasRo = null;
+        observedCanvasEl = null;
+      }
       mo.disconnect();
       window.removeEventListener('hashchange', onHashChange);
       window.removeEventListener('resize', onWindowResize);

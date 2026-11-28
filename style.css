@@ -893,11 +893,21 @@ html[data-t3-cs-style][data-t3-cs-sidebar="on"] [data-t3-cs-arc-foot-btn="update
   transform: rotate(90deg);
 }
 
-/* Soften bottom-left project details card so it integrates cleanly without visual heaviness */
+/* Crisp frosted project details card — zero underlying text bleed when opened as overlay or docked at bottom-left */
 html:not(.dark)[data-t3-cs-style]:not([data-t3-cs-palette="host"]) [data-thread-details-card="true"] {
-  background-color: rgba(255, 255, 255, 0.9) !important;
+  background-color: rgba(255, 255, 255, 0.97) !important;
+  backdrop-filter: blur(18px) !important;
+  -webkit-backdrop-filter: blur(18px) !important;
   border: 1px solid var(--t3-cs-border-1) !important;
-  box-shadow: 0 4px 16px rgba(24, 20, 15, 0.05) !important;
+  box-shadow: 0 12px 32px rgba(24, 20, 15, 0.11), 0 2px 6px rgba(24, 20, 15, 0.04) !important;
+  border-radius: 13px !important;
+}
+html.dark[data-t3-cs-style]:not([data-t3-cs-palette="host"]) [data-thread-details-card="true"] {
+  background-color: rgba(34, 34, 32, 0.96) !important;
+  backdrop-filter: blur(18px) !important;
+  -webkit-backdrop-filter: blur(18px) !important;
+  border: 1px solid var(--t3-cs-border-1) !important;
+  box-shadow: 0 14px 36px rgba(0, 0, 0, 0.45) !important;
   border-radius: 13px !important;
 }
 
@@ -959,56 +969,107 @@ html[data-t3-cs-style] [data-t3-cs-ripple-root="1"] {
   pointer-events: none;
 }
 
-html[data-t3-cs-style] [data-t3-cs-ripple-root="1"] > :not(.t3-cs-ripple-host) {
+/* CRITICAL: NEVER override position:absolute on composer or details aside — only lift flow children above ripple canvas */
+html[data-t3-cs-style] [data-t3-cs-ripple-root="1"] > :not(.t3-cs-ripple-host):not([data-workspace-area="composer"]):not([data-workspace-area="details"]):not(.absolute):not(.fixed) {
   position: relative;
   z-index: 1;
 }
+html[data-t3-cs-style] [data-t3-cs-ripple-root="1"] > [data-workspace-area="conversation"] {
+  background: transparent !important;
+}
 
 /* ── 4. Studio Home Layout & Balanced 2-Column Usage Dashboard Card ─────── */
+/* Put hero + Studio card into normal vertical flow above composer so the ENTIRE composition centers cleanly at ANY zoom (never clips above header!) */
+html[data-t3-cs-style][data-t3-cs-home="studio"] [data-chat-canvas="true"]:has([data-t3-cs-home-stage="1"]) > [data-workspace-area="composer"] {
+  align-items: safe center !important;
+  padding-top: 14px !important;
+  padding-bottom: 18px !important;
+  overflow-y: auto !important;
+  scrollbar-width: none !important;
+}
+html[data-t3-cs-style][data-t3-cs-home="studio"] [data-chat-canvas="true"]:has([data-t3-cs-home-stage="1"]) > [data-workspace-area="composer"]::-webkit-scrollbar {
+  display: none !important;
+}
+html[data-t3-cs-style][data-t3-cs-home="studio"] [data-chat-composer-stack="true"] > div:has([data-t3-cs-home-stage="1"]) {
+  position: static !important;
+  inset: auto !important;
+  bottom: auto !important;
+  padding-bottom: 0 !important;
+}
+
 /* Align draft hero & full-width Studio dashboard edge-to-edge with composer */
 html[data-t3-cs-style][data-t3-cs-home="studio"] [data-t3-cs-home-stage="1"] {
   display: flex !important;
   flex-direction: column !important;
   align-items: stretch !important;
-  justify-content: safe center !important;
-  overflow-y: auto !important;
-  overflow-x: hidden !important;
+  justify-content: flex-end !important;
+  overflow: visible !important;
   min-height: 0 !important;
-  scrollbar-width: none !important;
-  padding-top: 6px !important;
-  padding-bottom: 10px !important;
+  padding-top: 0 !important;
+  padding-bottom: 8px !important;
   gap: 8px !important;
 }
-html[data-t3-cs-style][data-t3-cs-home="studio"] [data-t3-cs-home-stage="1"]::-webkit-scrollbar {
-  display: none !important;
-  width: 0 !important;
-  height: 0 !important;
-}
 
-/* Compact density tier for 125%-150% zoom, 13" MacBooks, or open details drawer */
+/* Compact density tier for 115%-130% zoom, 13" laptops, or open side panel */
 html[data-t3-cs-style][data-t3-cs-home-density="compact"] [data-t3-cs-home-stage="1"] {
   padding-top: 2px !important;
   padding-bottom: 6px !important;
   gap: 6px !important;
+}
+html[data-t3-cs-style][data-t3-cs-home-density="compact"] [data-t3-cs-home-stage="1"] [data-inline="true"] h1 {
+  font-size: 18px !important;
+  line-height: 24px !important;
+}
+html[data-t3-cs-style][data-t3-cs-home-density="compact"] .t3-cs-home-panel-seat {
+  margin-bottom: 6px;
 }
 html[data-t3-cs-style][data-t3-cs-home-density="compact"] .t3-cs-home-panel {
   padding: 9px 12px 8px;
   gap: 6px;
 }
 html[data-t3-cs-style][data-t3-cs-home-density="compact"] .t3-cs-home-overview-grid {
-  gap: 7px;
+  gap: 6px;
 }
 html[data-t3-cs-style][data-t3-cs-home-density="compact"] .t3-cs-home-stats {
   gap: 4px;
 }
 html[data-t3-cs-style][data-t3-cs-home-density="compact"] .t3-cs-home-stat {
-  padding: 4.5px 8px;
+  padding: 4px 8px;
 }
 html[data-t3-cs-style][data-t3-cs-home-density="compact"] .t3-cs-home-heat {
   gap: 2.5px;
 }
 html[data-t3-cs-style][data-t3-cs-home-density="compact"] .t3-cs-crab {
-  transform: scale(0.86);
+  transform: scale(0.84);
+  transform-origin: bottom right;
+}
+
+/* Slim KPI-ribbon tier for 135%-150% zoom or open terminal drawer — keeps useful stats without clipping or jumping */
+html[data-t3-cs-style][data-t3-cs-home-density="slim"] [data-t3-cs-home-stage="1"] {
+  padding-top: 2px !important;
+  padding-bottom: 4px !important;
+  gap: 5px !important;
+}
+html[data-t3-cs-style][data-t3-cs-home-density="slim"] [data-t3-cs-home-stage="1"] [data-inline="true"] h1 {
+  font-size: 17px !important;
+  line-height: 22px !important;
+}
+html[data-t3-cs-style][data-t3-cs-home-density="slim"] .t3-cs-home-panel-seat {
+  margin-bottom: 4px;
+}
+html[data-t3-cs-style][data-t3-cs-home-density="slim"] .t3-cs-home-panel {
+  padding: 8px 11px;
+  gap: 6px;
+}
+html[data-t3-cs-style][data-t3-cs-home-density="slim"] .t3-cs-home-heat-col,
+html[data-t3-cs-style][data-t3-cs-home-density="slim"] .t3-cs-home-chart {
+  display: none !important;
+}
+html[data-t3-cs-style][data-t3-cs-home-density="slim"] .t3-cs-home-stat {
+  padding: 3.5px 7.5px;
+}
+html[data-t3-cs-style][data-t3-cs-home-density="slim"] .t3-cs-crab {
+  transform: scale(0.76);
   transform-origin: bottom right;
 }
 
@@ -1056,31 +1117,19 @@ html[data-t3-cs-style][data-t3-cs-home="studio"] [data-t3-cs-home-stage="1"] > p
   text-decoration: none !important;
 }
 
-/* When center canvas is cramped (Terminal Drawer or Right Panel open), hide tall dashboard cleanly so ZERO clipping ever occurs */
+/* Only on ultra-short viewports (< 420px tall), hide dashboard while keeping steady left-aligned rhythm (no jarring jump) */
 html[data-t3-cs-style][data-t3-cs-canvas-cramped="1"] .t3-cs-home-panel-seat {
   display: none !important;
 }
-html[data-t3-cs-style][data-t3-cs-canvas-cramped="1"] [data-t3-cs-home-stage="1"] {
-  align-items: center !important;
-}
-html[data-t3-cs-style][data-t3-cs-canvas-cramped="1"] [data-t3-cs-home-stage="1"] h1 {
-  font-size: 24px !important;
-  line-height: 1.28 !important;
-  font-weight: 500 !important;
-  letter-spacing: -0.02em !important;
-}
-html[data-t3-cs-style][data-t3-cs-canvas-cramped="1"] [data-t3-cs-home-stage="1"] > p {
-  justify-content: center !important;
-}
 html[data-t3-cs-style][data-t3-cs-canvas-cramped="1"] .t3-cs-crab {
-  transform: scale(0.78);
+  transform: scale(0.74);
   transform-origin: bottom right;
 }
 
 .t3-cs-home-panel-seat {
   width: 100%;
   max-width: 100%;
-  margin: 0 0 2px 0;
+  margin: 0 0 10px 0;
   display: flex;
   flex-direction: column;
   align-items: stretch;
@@ -1136,6 +1185,8 @@ html[data-t3-cs-style][data-t3-cs-canvas-cramped="1"] .t3-cs-crab {
 }
 
 .t3-cs-home-panel {
+  container-type: inline-size;
+  container-name: t3-cs-home-card;
   display: flex;
   flex-direction: column;
   gap: 9px;
@@ -1173,6 +1224,14 @@ html[data-t3-cs-style][data-t3-cs-canvas-cramped="1"] .t3-cs-crab {
   grid-template-columns: minmax(0, 1.15fr) minmax(220px, 0.95fr);
   gap: 14px;
   align-items: start;
+}
+@container t3-cs-home-card (max-width: 560px) {
+  .t3-cs-home-models-grid {
+    grid-template-columns: 1fr;
+  }
+  .t3-cs-home-stats {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
 }
 @media (max-width: 860px) {
   .t3-cs-home-models-grid {
@@ -2370,17 +2429,37 @@ html[data-t3-cs-style] [data-right-panel-tabbar="true"] [data-active-tab="true"]
   color: var(--t3-cs-accent) !important;
 }
 
-/* Topbar action buttons (right header & right panel controls) */
+/* Topbar action buttons (right header & right panel controls) — crisp visibility & clear active pill */
 html[data-t3-cs-style] [data-chat-header] button,
 html[data-t3-cs-style] [data-right-panel-tabbar="true"] button,
-html[data-t3-cs-style] [data-workspace-area="details"] button {
+html[data-t3-cs-style] [data-workspace-area="details"] button,
+html[data-t3-cs-style] button[aria-label="切换会话详情面板"],
+html[data-t3-cs-style] button[aria-label="切换终端抽屉"],
+html[data-t3-cs-style] button[aria-label="切换右侧面板"],
+html[data-t3-cs-style] button[aria-label="最大化面板"] {
   border-radius: 8px !important;
-  transition: background-color 120ms ease, color 120ms ease, border-color 120ms ease !important;
+  transition: background-color 120ms ease, color 120ms ease, border-color 120ms ease, box-shadow 120ms ease !important;
 }
 html[data-t3-cs-style] [data-chat-header] button:hover,
 html[data-t3-cs-style] [data-right-panel-tabbar="true"] button:hover,
-html[data-t3-cs-style] [data-workspace-area="details"] button:hover {
+html[data-t3-cs-style] [data-workspace-area="details"] button:hover,
+html[data-t3-cs-style] button[aria-label="切换会话详情面板"]:hover,
+html[data-t3-cs-style] button[aria-label="切换终端抽屉"]:hover,
+html[data-t3-cs-style] button[aria-label="切换右侧面板"]:hover,
+html[data-t3-cs-style] button[aria-label="最大化面板"]:hover {
   background: var(--t3-cs-hover-wash) !important;
+  color: var(--foreground) !important;
+}
+html[data-t3-cs-style] button[aria-label="切换会话详情面板"][aria-pressed="true"],
+html[data-t3-cs-style] button[aria-label="切换终端抽屉"][aria-pressed="true"],
+html[data-t3-cs-style] button[aria-label="切换右侧面板"][aria-pressed="true"],
+html[data-t3-cs-style] button[aria-label="最大化面板"][aria-pressed="true"],
+html[data-t3-cs-style] button[aria-label="Toggle thread details"][aria-pressed="true"],
+html[data-t3-cs-style] button[aria-label="Toggle terminal drawer"][aria-pressed="true"],
+html[data-t3-cs-style] button[aria-label="Toggle right panel"][aria-pressed="true"] {
+  background: color-mix(in srgb, var(--t3-cs-accent) 14%, var(--t3-cs-composer-bg)) !important;
+  color: var(--t3-cs-accent) !important;
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--t3-cs-accent) 32%, transparent) !important;
 }
 
 /* Right panel surface body & Launcher ("打开面板") */

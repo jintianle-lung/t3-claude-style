@@ -67,7 +67,7 @@ npx github:jintianle-lung/t3-claude-style launch
 
 ### 方式三：下载绿色免安装包（Windows & macOS 双击即用）
 
-1. 前往本仓库右侧 [**Releases**](https://github.com/jintianle-lung/t3-claude-style/releases) 下载最新 `t3-claude-style-v1.2.1.zip` 并解压；
+1. 前往本仓库右侧 [**Releases**](https://github.com/jintianle-lung/t3-claude-style/releases) 下载最新 `t3-claude-style-v1.2.2.zip` 并解压；
 2. **Windows**：双击 `launch.bat` 启动并后台守护；双击 `autostart-on.bat` 开启开机自启；双击 `remove.bat` 无痕还原；
 3. **macOS（Apple Silicon & Intel）**：打开 `macos/` 目录，双击 `launch.command` 启动并后台守护；双击 `autostart-on.command` 开启 LaunchAgent 自启；双击 `remove.command` 无痕还原。
 
