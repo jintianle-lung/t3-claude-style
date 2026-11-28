@@ -1,0 +1,14 @@
+{
+  "language": "zh-CN",
+  "palette": "claude",
+  "homeLayout": "studio",
+  "homeRipple": true,
+  "composerRestyle": true,
+  "mascot": "crab",
+  "effortSliderStyle": "chatgpt",
+  "effortAccent": true,
+  "smoothCaret": true,
+  "sidebarRestyle": true,
+  "autoRelaunchWithCdp": true,
+  "exitOnHostClose": false
+}

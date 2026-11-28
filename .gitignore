@@ -1,0 +1,17 @@
+# Local runtime state & personal configuration
+.watch.pid
+watch.log
+config.json
+
+# Backups & build artifacts
+*.bak
+*.bak.*
+dist/
+*.zip
+
+# OS & editor files
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+node_modules/

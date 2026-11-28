@@ -1,0 +1,62 @@
+{
+  "name": "t3-claude-style",
+  "version": "1.0.0",
+  "description": "Zero-mod Claude Warm-Linen UI theme, Arc 3D sidebar icons, 32x7 Studio usage heatmap, split model/effort pill & Codex starry reasoning slider for T3 Code (Beta).",
+  "main": "inject.js",
+  "bin": {
+    "t3-claude-style": "./bin/cli.js"
+  },
+  "scripts": {
+    "start": "node bin/cli.js launch",
+    "launch": "node bin/cli.js launch",
+    "watch": "node bin/cli.js watch",
+    "inject": "node bin/cli.js inject",
+    "remove": "node bin/cli.js remove",
+    "status": "node bin/cli.js status"
+  },
+  "keywords": [
+    "t3-code",
+    "t3code",
+    "claude",
+    "theme",
+    "ui",
+    "cdp",
+    "electron",
+    "arc-icons",
+    "starry-slider"
+  ],
+  "author": "jintianle-lung",
+  "license": "MIT",
+  "engines": {
+    "node": ">=22.0.0"
+  },
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/jintianle-lung/t3-claude-style.git"
+  },
+  "homepage": "https://github.com/jintianle-lung/t3-claude-style#readme",
+  "bugs": {
+    "url": "https://github.com/jintianle-lung/t3-claude-style/issues"
+  },
+  "files": [
+    "bin/",
+    "scripts/",
+    "docs/",
+    "cdp.js",
+    "inject.js",
+    "remove.js",
+    "style.css",
+    "ui-runtime.js",
+    "usage-core.js",
+    "t3-usage-loader.js",
+    "effort-core.js",
+    "mascot-core.js",
+    "crab-assets.js",
+    "ripple-core.js",
+    "config.example.json",
+    "*.bat",
+    "*.vbs",
+    "LICENSE",
+    "README.md"
+  ]
+}
