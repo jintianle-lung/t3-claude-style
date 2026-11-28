@@ -97,12 +97,20 @@
     scheduleSync();
   }
 
+  function detectHostOs() {
+    const raw = (navigator.userAgentData && navigator.userAgentData.platform) || navigator.platform || navigator.userAgent || '';
+    if (/mac|darwin|iphone|ipad/i.test(raw)) return 'mac';
+    if (/win/i.test(raw)) return 'win';
+    return 'linux';
+  }
+
   function applyRootAttrs() {
     const html = document.documentElement;
     if (!html) return;
     const palette = cfg.palette === 'obsidian' ? 'obsidian' : cfg.palette === 'host' ? 'host' : 'claude';
     const effortStyle = cfg.effortSliderStyle === 'native' ? 'native' : cfg.effortSliderStyle === 'claude' ? 'claude' : 'chatgpt';
     html.setAttribute('data-t3-cs-style', '1');
+    html.setAttribute('data-t3-cs-os', detectHostOs());
     html.setAttribute('data-t3-cs-palette', palette);
     html.setAttribute('data-t3-cs-home', cfg.homeLayout === 'off' ? 'off' : 'studio');
     html.setAttribute('data-t3-cs-composer', cfg.composerRestyle === false ? 'off' : 'on');

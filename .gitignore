@@ -1,6 +1,7 @@
 # Local runtime state & personal configuration
 .watch.pid
 watch.log
+launchd.log
 config.json
 
 # Backups & build artifacts

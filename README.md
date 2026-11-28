@@ -1,8 +1,8 @@
 # ✦ T3 Claude Style
 
-> **零侵入、零第三方依赖**的 [T3 Code](https://t3.codes) 实时前端美化插件（CDP 热注入，随时一键无痕还原）。
+> **零侵入、零第三方依赖、全平台兼容（Windows / macOS / Linux）** 的 [T3 Code](https://t3.codes) 实时前端美化插件（CDP 热注入，随时一键无痕还原）。
 >
-> *Zero-mod, zero-dependency live UI customization plugin for T3 Code (Beta) — Warm-Linen Claude palette, Arc 3D folders & curved tree sidebar, 32×7 Studio usage heatmap, split model/effort pill, Codex starry reasoning slider, and 19-state pixel crab mascot.*
+> *Zero-mod, zero-dependency, cross-platform (Windows / macOS Apple Silicon & Intel / Linux) live UI customization plugin for T3 Code (Beta) — Warm-Linen Claude palette, Arc 3D folders & curved tree sidebar, 32×7 Studio usage heatmap, split model/effort pill, Codex starry reasoning slider, and 19-state pixel crab mascot.*
 
 ![Home & Arc Sidebar Preview](docs/preview-home.png)
 
@@ -10,10 +10,10 @@
 
 ## ✨ 核心特性 / Features
 
-- **🎨 Claude 暖亚麻高对比色板（深/浅双色）**：通透暖亚麻侧边栏（`#f3f0ea`）、柔白主画布（`#fcfaf6`）、纯白微浮激活卡与赤陶橙视觉锚点，兼容深色模式并可在 T3 设置页实时切换（Claude / Obsidian / 跟随原生）。
+- **🎨 Claude 暖亚麻高对比色板（深/浅双色 + macOS 原生视网膜字体）**：通透暖亚麻侧边栏（`#f3f0ea`）、柔白主画布（`#fcfaf6`）、纯白微浮激活卡与赤陶橙视觉锚点，兼容深色模式并可在 T3 设置页实时切换（Claude / Obsidian / 跟随原生）；macOS 自动切换原生 `SF Pro Text` / `PingFang SC` / `SF Mono` 字体栈，Windows 保持 `Inter Variable` / `Microsoft YaHei UI` / `Cascadia Mono`。
 - **📁 Arc 立体彩绘文件夹 + 圆角 L 弯管树 + 液态气泡**：
   - 搜索框放大镜与输入区一体化胶囊，顶栏配 Arc 四色项目按钮与暖橙立体 `+` 新建按钮；
-  - 每个项目按名称自动分配高质感 3D 渐变立体文件夹（展开/折叠双态），「无项目」配柔和板岩灰 3D 收件箱；
+  - 每个项目按名称自动分配高质感 3D 渐变立体文件夹（展开/折叠双态），「无项目」配柔和板岩灰 3D 收件箱，底部功能栏统一升级为 Arc 玻璃彩绘图标；
   - 子会话自动缩进并配圆角 L 形树线连接，附带液态渐变对话气泡（运行中蓝紫三点脉冲、当前选中暖橙高亮、历史柔灰气泡），父子所属关系一目了然。
 - **📊 新建会话 Studio 用量仪表盘 & ASCII 水波纹**：
   - 紧凑 3×2 横向键值 KPI 条（会话数 / 消息调用 / 总 Token / 活跃天数 / 高频时段 / 常用模型）；
@@ -32,7 +32,7 @@
 
 ## 🚀 快速安装 / Quick Start
 
-> **前置条件 / Prerequisites**：已安装 **Node.js >= 22** 与 **T3 Code (Beta)**（零第三方 npm 依赖）。
+> **前置条件 / Prerequisites**：已安装 **Node.js >= 22**（macOS 推荐 `brew install node`）与 **T3 Code (Beta)**（零第三方 npm 依赖）。
 
 ### 方式一：一行命令安装（推荐 · Windows / macOS / Linux）
 
@@ -45,6 +45,12 @@ irm https://raw.githubusercontent.com/jintianle-lung/t3-claude-style/main/script
 ```bash
 curl -fsSL https://raw.githubusercontent.com/jintianle-lung/t3-claude-style/main/scripts/install.sh | bash
 ```
+安装完成后即可一键带 CDP 启动并后台守护：
+```bash
+node ~/.t3-claude-style/bin/cli.js launch --detach
+# 开启 macOS 开机自启（LaunchAgent）：
+node ~/.t3-claude-style/bin/cli.js autostart on
+```
 
 ### 方式二：直接 `npx` 运行（免手动下载）
 
@@ -53,33 +59,51 @@ curl -fsSL https://raw.githubusercontent.com/jintianle-lung/t3-claude-style/main
 npx github:jintianle-lung/t3-claude-style launch
 ```
 
-### 方式三：下载绿色免安装包（Windows 双击即用，不懂命令行也能用）
+### 方式三：下载绿色免安装包（Windows & macOS 双击即用）
 
-1. 前往本仓库右侧 [**Releases**](https://github.com/jintianle-lung/t3-claude-style/releases) 下载最新 `t3-claude-style-v1.0.0.zip` 并解压；
-2. 双击 `launch.bat` 即可自动带调试端口启动 T3 Code 并注入美化；
-3. 需要开机自动生效：双击 `autostart-on.bat`；需要无痕还原原生界面：双击 `remove.bat`。
+1. 前往本仓库右侧 [**Releases**](https://github.com/jintianle-lung/t3-claude-style/releases) 下载最新 `t3-claude-style-v1.1.0.zip` 并解压；
+2. **Windows**：双击 `launch.bat` 启动并后台守护；双击 `autostart-on.bat` 开启开机自启；双击 `remove.bat` 无痕还原；
+3. **macOS（Apple Silicon & Intel）**：打开 `macos/` 目录，双击 `launch.command` 启动并后台守护；双击 `autostart-on.command` 开启 LaunchAgent 自启；双击 `remove.command` 无痕还原。
+
+> **macOS 首次双击提示**：若 macOS 提示“无法打开未验证开发者的 `.command` 文件”，可在 Finder 中**右键 → 打开**，或在终端执行一次：
+> ```bash
+> xattr -dr com.apple.quarantine ~/.t3-claude-style/macos && chmod +x ~/.t3-claude-style/macos/*.command
+> ```
 
 ---
 
 ## 🛠️ CLI 命令速查 / CLI Commands
 
-安装或克隆后，可通过 `node bin/cli.js <command>`（或全局 `npm i -g` 后直接 `t3-claude-style <command>`）操作：
+安装或克隆后，可通过 `node bin/cli.js <command>`（或 `~/.local/bin/t3-claude-style <command>`）操作：
 
 | 命令 | 说明 |
 |---|---|
-| `t3-claude-style launch` | 带 CDP 启动/重启 T3 Code 并开启后台热更新守护 |
-| `t3-claude-style watch` | 仅启动后台守护（每 2 秒自动检测并注入新窗口） |
+| `t3-claude-style launch` | 带 CDP 启动/重启 T3 Code 并前台守护（加 `--detach` 为后台守护） |
+| `t3-claude-style watch` | 仅启动热更新守护（每 2 秒自动检测并注入新窗口，支持 `--detach`） |
 | `t3-claude-style inject` | 单次热注入当前已打开的 T3 Code 窗口 |
-| `t3-claude-style status` | 查看当前安装路径、CDP 端口、守护进程与配色状态 |
-| `t3-claude-style autostart on` | 开启开机自启（Windows 启动项 / macOS LaunchAgent） |
+| `t3-claude-style status` | 查看当前系统、T3 应用路径、CDP 端口、守护进程与自启状态 |
+| `t3-claude-style autostart on` | 开启开机自启（Windows 启动项 / macOS `LaunchAgent`） |
 | `t3-claude-style autostart off` | 关闭开机自启 |
 | `t3-claude-style remove` | 一键无痕移除注入，立即恢复 T3 Code 原生界面 |
+
+### 跨平台自定义环境变量（可选）
+
+若你的 T3 Code 安装在自定义目录，可通过环境变量覆盖自动探测：
+
+```bash
+# macOS 示例
+T3_APP_PATH="/Applications/T3 Code (Beta).app" node ~/.t3-claude-style/bin/cli.js launch --detach
+
+# 也可手动指定数据目录或调试端口
+T3_USER_DATA_DIR="$HOME/Library/Application Support/t3code-v2"
+T3_CDP_PORT=9222
+```
 
 ---
 
 ## 🔒 安全与原理说明 / How It Works
 
-- 本插件**不修改 T3 Code 的任何安装包、二进制或 Electron 源码**，仅通过本机回环地址 `127.0.0.1` 的 Chrome DevTools Protocol (CDP) 向渲染页面注入样式表与交互脚本。
+- 本插件**不修改 T3 Code 的任何安装包、二进制、签名或 Electron 源码**，仅通过本机回环地址 `127.0.0.1` 的 Chrome DevTools Protocol (CDP) 向渲染页面注入样式表与交互脚本。
 - 用量仪表盘仅在本地读取 T3 Code 自身的 `~/.t3/userdata/usage-scan-cache-*.json`，**无任何网络上报或遥测**。
 - 个人偏好保存在本地 `config.json`（首次运行自动从 `config.example.json` 复制生成）。
 

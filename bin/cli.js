@@ -12,6 +12,86 @@ const cdp = require(path.join(ROOT, 'cdp.js'));
 
 const IS_WIN = process.platform === 'win32';
 const IS_MAC = process.platform === 'darwin';
+const MAC_AGENT_LABEL = 'com.t3claudestyle.watcher';
+
+function escapeXml(str) {
+  return String(str)
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&apos;');
+}
+
+function buildMacPathEnv(nodeExecPath, currentPath = '') {
+  const parts = [
+    path.dirname(nodeExecPath || process.execPath),
+    '/opt/homebrew/bin',
+    '/usr/local/bin',
+    '/usr/bin',
+    '/bin',
+    '/usr/sbin',
+    '/sbin',
+    ...String(currentPath || '').split(':'),
+  ].filter(Boolean);
+  return Array.from(new Set(parts)).join(':');
+}
+
+function buildMacLaunchAgentPlist({ nodePath, rootDir, logPath, pathEnv }) {
+  const injectPath = path.join(rootDir, 'inject.js');
+  const resolvedLog = logPath || path.join(rootDir, 'launchd.log');
+  const resolvedPathEnv = pathEnv || buildMacPathEnv(nodePath, process.env.PATH);
+  return `<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>Label</key><string>${escapeXml(MAC_AGENT_LABEL)}</string>
+  <key>ProgramArguments</key>
+  <array>
+    <string>${escapeXml(nodePath)}</string>
+    <string>${escapeXml(injectPath)}</string>
+    <string>--watch</string>
+    <string>--replace</string>
+  </array>
+  <key>WorkingDirectory</key><string>${escapeXml(rootDir)}</string>
+  <key>EnvironmentVariables</key>
+  <dict>
+    <key>PATH</key><string>${escapeXml(resolvedPathEnv)}</string>
+  </dict>
+  <key>RunAtLoad</key><true/>
+  <key>KeepAlive</key><true/>
+  <key>ThrottleInterval</key><integer>10</integer>
+  <key>StandardOutPath</key><string>${escapeXml(resolvedLog)}</string>
+  <key>StandardErrorPath</key><string>${escapeXml(resolvedLog)}</string>
+</dict>
+</plist>
+`;
+}
+
+function getAutostartPaths(platform = process.platform, env = process.env, homedir = os.homedir()) {
+  if (platform === 'win32') {
+    const startupDir = path.join(
+      env.APPDATA || path.join(homedir, 'AppData', 'Roaming'),
+      'Microsoft',
+      'Windows',
+      'Start Menu',
+      'Programs',
+      'Startup'
+    );
+    return {
+      dir: startupDir,
+      file: path.join(startupDir, 'T3 Claude Style Watcher.lnk'),
+    };
+  }
+  if (platform === 'darwin') {
+    const agentsDir = path.join(homedir, 'Library', 'LaunchAgents');
+    return {
+      dir: agentsDir,
+      file: path.join(agentsDir, `${MAC_AGENT_LABEL}.plist`),
+    };
+  }
+  return { dir: null, file: null };
+}
 
 function ensureConfigFile() {
   const cfgPath = path.join(ROOT, 'config.json');
@@ -23,11 +103,18 @@ function ensureConfigFile() {
   }
 }
 
+function cleanEnv() {
+  const env = { ...process.env };
+  delete env.ELECTRON_RUN_AS_NODE;
+  return env;
+}
+
 function runNodeScript(scriptName, extraArgs = []) {
   ensureConfigFile();
   const child = spawn(process.execPath, [path.join(ROOT, scriptName), ...extraArgs], {
     stdio: 'inherit',
     cwd: ROOT,
+    env: cleanEnv(),
   });
   child.on('exit', (code, signal) => {
     if (signal) process.exit(1);
@@ -35,26 +122,51 @@ function runNodeScript(scriptName, extraArgs = []) {
   });
 }
 
+function runLaunchDetached(extraArgs = []) {
+  ensureConfigFile();
+  const passthrough = extraArgs.filter((a) => a !== '--detach' && a !== '--bg');
+  execFileSync(process.execPath, [path.join(ROOT, 'inject.js'), '--launch', '--relaunch', ...passthrough], {
+    stdio: 'inherit',
+    cwd: ROOT,
+    env: cleanEnv(),
+  });
+  const watcher = spawn(process.execPath, [path.join(ROOT, 'inject.js'), '--watch', '--replace'], {
+    detached: true,
+    stdio: 'ignore',
+    cwd: ROOT,
+    windowsHide: true,
+    env: cleanEnv(),
+  });
+  watcher.unref();
+  console.log(`[✓] 已在后台启动 T3 Claude Style 守护进程 (PID ${watcher.pid})`);
+}
+
 function printHelp() {
   console.log(`
-T3 Claude Style v${PKG.version} — T3 Code 零侵入实时视觉美化插件
+T3 Claude Style v${PKG.version} — T3 Code 零侵入实时视觉美化插件（Windows / macOS / Linux）
 Zero-mod Claude Warm-Linen UI + Arc 3D Icons + 32x7 Studio Heatmap + Starry Effort Slider
 
 用法 / Usage:
   t3-claude-style <command> [options]
 
 命令 / Commands:
-  launch              带 CDP 启动/重启 T3 Code 并开启后台热更新守护（默认推荐）
-  watch               仅开启后台热更新守护（每 2 秒自动注入新窗口）
+  launch [--detach]   带 CDP 启动/重启 T3 Code 并开启热更新守护（--detach 后台守护）
+  watch [--detach]    仅开启热更新守护（每 2 秒自动注入新窗口）
   inject              单次注入当前已打开的 T3 Code 窗口
   remove              一键无痕卸载并还原 T3 Code 原生界面
-  status              查看当前 CDP 调试端口、守护进程与配置文件状态
-  autostart on|off    开启或关闭开机自启（支持 Windows 启动项 / macOS LaunchAgent）
+  status              查看当前系统、T3 应用路径、CDP 端口与守护进程状态
+  autostart on|off    开启或关闭开机自启（Windows 启动项 / macOS LaunchAgent）
   -v, --version       显示版本号
   -h, --help          显示帮助信息
 
+环境变量 / Environment Overrides:
+  T3_APP_PATH         自定义 T3 Code 路径（如 "/Applications/T3 Code (Beta).app"）
+  T3_USER_DATA_DIR    自定义 T3 Code 数据目录（包含 DevToolsActivePort）
+  T3_CDP_PORT         手动指定远程调试端口号
+
 示例 / Examples:
   npx github:jintianle-lung/t3-claude-style launch
+  t3-claude-style launch --detach
   t3-claude-style status
   t3-claude-style autostart on
   t3-claude-style remove
@@ -62,8 +174,14 @@ Zero-mod Claude Warm-Linen UI + Arc 3D Icons + 32x7 Studio Heatmap + Starry Effo
 }
 
 async function printStatus() {
+  const portFile = cdp.resolvePortFile();
+  const portFileExists = fs.existsSync(portFile);
   const port = cdp.readPort();
   const cfg = cdp.readConfig();
+  const install = cdp.findT3Install();
+  const autoInfo = getAutostartPaths();
+  const autostartEnabled = Boolean(autoInfo.file && fs.existsSync(autoInfo.file));
+
   const pidFile = path.join(ROOT, '.watch.pid');
   let watchPid = null;
   let watchAlive = false;
@@ -74,7 +192,9 @@ async function printStatus() {
       try {
         process.kill(raw, 0);
         watchAlive = true;
-      } catch {}
+      } catch (err) {
+        if (err && err.code === 'EPERM') watchAlive = true;
+      }
     }
   }
   let pageCount = 0;
@@ -85,10 +205,14 @@ async function printStatus() {
     } catch {}
   }
   console.log(`T3 Claude Style v${PKG.version}`);
+  console.log(`  系统平台 : ${process.platform} (${process.arch})`);
   console.log(`  安装目录 : ${ROOT}`);
   console.log(`  Node 版本: ${process.version}`);
+  console.log(`  T3 应用  : ${install ? (install.bundlePath || install.executablePath) : '未自动检测到（可设置环境变量 T3_APP_PATH）'}`);
+  console.log(`  端口文件 : ${portFile} ${portFileExists ? '(已就绪)' : '(未生成)'}`);
   console.log(`  CDP 端口 : ${port ? `${port} (${pageCount} 个活跃窗口)` : '未检测到（请用 t3-claude-style launch 启动 T3 Code）'}`);
   console.log(`  守护进程 : ${watchAlive ? `运行中 (PID ${watchPid})` : '未运行'}`);
+  console.log(`  开机自启 : ${autoInfo.file ? (autostartEnabled ? `已开启 (${autoInfo.file})` : '未开启') : 'Linux 请使用 systemd user service'}`);
   console.log(`  当前配色 : ${cfg.palette} | 首页仪表盘: ${cfg.homeLayout} | 滑块风格: ${cfg.effortSliderStyle} | 桌宠: ${cfg.mascot}`);
 }
 
@@ -98,8 +222,7 @@ function handleAutostart(mode) {
     process.exit(1);
   }
   if (IS_WIN) {
-    const startupDir = path.join(process.env.APPDATA || path.join(os.homedir(), 'AppData', 'Roaming'), 'Microsoft', 'Windows', 'Start Menu', 'Programs', 'Startup');
-    const lnkPath = path.join(startupDir, 'T3 Claude Style Watcher.lnk');
+    const { file: lnkPath } = getAutostartPaths('win32');
     if (mode === 'on') {
       const vbsPath = path.join(ROOT, 'watch-hidden.vbs');
       const psCmd = `$ws = New-Object -ComObject WScript.Shell; $s = $ws.CreateShortcut('${lnkPath.replace(/'/g, "''")}'); $s.TargetPath = 'wscript.exe'; $s.Arguments = '"${vbsPath.replace(/'/g, "''")}"'; $s.WorkingDirectory = '${ROOT.replace(/'/g, "''")}'; $s.Save()`;
@@ -112,34 +235,38 @@ function handleAutostart(mode) {
     return;
   }
   if (IS_MAC) {
-    const agentsDir = path.join(os.homedir(), 'Library', 'LaunchAgents');
-    const plistPath = path.join(agentsDir, 'com.t3claudestyle.watcher.plist');
+    const { dir: agentsDir, file: plistPath } = getAutostartPaths('darwin');
+    const uid = typeof process.getuid === 'function' ? process.getuid() : 501;
+    const domain = `gui/${uid}`;
+    const serviceTarget = `${domain}/${MAC_AGENT_LABEL}`;
+
     if (mode === 'on') {
       fs.mkdirSync(agentsDir, { recursive: true });
-      const plist = `<?xml version="1.0" encoding="UTF-8"?>
-<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
-<plist version="1.0">
-<dict>
-  <key>Label</key><string>com.t3claudestyle.watcher</string>
-  <key>ProgramArguments</key>
-  <array>
-    <string>${process.execPath}</string>
-    <string>${path.join(ROOT, 'inject.js')}</string>
-    <string>--watch</string>
-    <string>--replace</string>
-  </array>
-  <key>WorkingDirectory</key><string>${ROOT}</string>
-  <key>RunAtLoad</key><true/>
-  <key>KeepAlive</key><true/>
-</dict>
-</plist>
-`;
+      const plist = buildMacLaunchAgentPlist({
+        nodePath: process.execPath,
+        rootDir: ROOT,
+      });
       fs.writeFileSync(plistPath, plist, 'utf8');
-      try { execFileSync('launchctl', ['unload', plistPath], { stdio: 'ignore' }); } catch {}
-      execFileSync('launchctl', ['load', plistPath], { stdio: 'inherit' });
+      try {
+        execFileSync('launchctl', ['bootout', serviceTarget], { stdio: 'ignore' });
+      } catch {
+        try {
+          execFileSync('launchctl', ['unload', plistPath], { stdio: 'ignore' });
+        } catch {}
+      }
+      try {
+        execFileSync('launchctl', ['bootstrap', domain, plistPath], { stdio: 'inherit' });
+      } catch {
+        execFileSync('launchctl', ['load', '-w', plistPath], { stdio: 'inherit' });
+      }
       console.log(`[✓] 已开启 macOS LaunchAgent 开机自启：${plistPath}`);
     } else {
-      try { execFileSync('launchctl', ['unload', plistPath], { stdio: 'ignore' }); } catch {}
+      try {
+        execFileSync('launchctl', ['bootout', serviceTarget], { stdio: 'ignore' });
+      } catch {}
+      try {
+        execFileSync('launchctl', ['unload', plistPath], { stdio: 'ignore' });
+      } catch {}
       if (fs.existsSync(plistPath)) fs.unlinkSync(plistPath);
       console.log('[✓] 已关闭 macOS 开机自启');
     }
@@ -149,31 +276,64 @@ function handleAutostart(mode) {
   console.log(`  "${process.execPath}" "${path.join(ROOT, 'inject.js')}" --watch --replace`);
 }
 
-const args = process.argv.slice(2);
-const cmd = (args[0] || 'launch').toLowerCase();
-const rest = args.slice(1);
+function main() {
+  const args = process.argv.slice(2);
+  const cmd = (args[0] || 'launch').toLowerCase();
+  const rest = args.slice(1);
+  const detach = rest.includes('--detach') || rest.includes('--bg');
 
-if (cmd === '-h' || cmd === '--help' || cmd === 'help') {
-  printHelp();
-} else if (cmd === '-v' || cmd === '--version' || cmd === 'version') {
-  console.log(`t3-claude-style v${PKG.version}`);
-} else if (cmd === 'launch' || cmd === 'start') {
-  runNodeScript('inject.js', ['--launch', '--relaunch', '--watch', '--replace', ...rest]);
-} else if (cmd === 'watch') {
-  runNodeScript('inject.js', ['--watch', '--replace', ...rest]);
-} else if (cmd === 'inject') {
-  runNodeScript('inject.js', rest);
-} else if (cmd === 'remove' || cmd === 'uninstall' || cmd === 'restore') {
-  runNodeScript('remove.js', rest);
-} else if (cmd === 'status') {
-  printStatus().catch((e) => {
-    console.error(e.message || e);
+  if (cmd === '-h' || cmd === '--help' || cmd === 'help') {
+    printHelp();
+  } else if (cmd === '-v' || cmd === '--version' || cmd === 'version') {
+    console.log(`t3-claude-style v${PKG.version}`);
+  } else if (cmd === 'launch' || cmd === 'start') {
+    if (detach) {
+      runLaunchDetached(rest);
+    } else {
+      runNodeScript('inject.js', ['--launch', '--relaunch', '--watch', '--replace', ...rest]);
+    }
+  } else if (cmd === 'watch') {
+    if (detach) {
+      ensureConfigFile();
+      const passthrough = rest.filter((a) => a !== '--detach' && a !== '--bg');
+      const watcher = spawn(process.execPath, [path.join(ROOT, 'inject.js'), '--watch', '--replace', ...passthrough], {
+        detached: true,
+        stdio: 'ignore',
+        cwd: ROOT,
+        windowsHide: true,
+        env: cleanEnv(),
+      });
+      watcher.unref();
+      console.log(`[✓] 已在后台启动 T3 Claude Style 守护进程 (PID ${watcher.pid})`);
+    } else {
+      runNodeScript('inject.js', ['--watch', '--replace', ...rest]);
+    }
+  } else if (cmd === 'inject') {
+    runNodeScript('inject.js', rest);
+  } else if (cmd === 'remove' || cmd === 'uninstall' || cmd === 'restore') {
+    runNodeScript('remove.js', rest);
+  } else if (cmd === 'status') {
+    printStatus().catch((e) => {
+      console.error(e.message || e);
+      process.exit(1);
+    });
+  } else if (cmd === 'autostart') {
+    handleAutostart((rest[0] || '').toLowerCase());
+  } else {
+    console.error(`未知命令: ${cmd}`);
+    printHelp();
     process.exit(1);
-  });
-} else if (cmd === 'autostart') {
-  handleAutostart((rest[0] || '').toLowerCase());
-} else {
-  console.error(`未知命令: ${cmd}`);
-  printHelp();
-  process.exit(1);
+  }
 }
+
+if (require.main === module) {
+  main();
+}
+
+module.exports = {
+  MAC_AGENT_LABEL,
+  escapeXml,
+  buildMacPathEnv,
+  buildMacLaunchAgentPlist,
+  getAutostartPaths,
+};

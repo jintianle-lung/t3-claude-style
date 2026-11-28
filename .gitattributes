@@ -1,0 +1,10 @@
+* text=auto
+
+# Keep Unix & macOS executable scripts strictly LF
+*.sh text eol=lf
+*.command text eol=lf
+bin/cli.js text eol=lf
+
+# Keep Windows batch & VBScript strictly CRLF
+*.bat text eol=crlf
+*.vbs text eol=crlf

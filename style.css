@@ -32,6 +32,14 @@ html[data-t3-cs-style] {
   --t3-cs-data-9: #65616c;
 }
 
+/* Native macOS Retina Typography (preserves Windows typography untouched) */
+:root[data-t3-cs-style][data-t3-cs-os="mac"],
+:host[data-t3-cs-style][data-t3-cs-os="mac"],
+html[data-t3-cs-style][data-t3-cs-os="mac"] {
+  --font-sans: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Inter Variable", "PingFang SC", "Hiragino Sans GB", system-ui, sans-serif !important;
+  --font-mono: "SF Mono", ui-monospace, Menlo, Monaco, "PingFang SC", monospace !important;
+}
+
 html.dark[data-t3-cs-style] {
   --t3-cs-data-0: #82aaff;
   --t3-cs-data-1: #f0a35e;
@@ -2283,14 +2291,5 @@ html[data-t3-cs-style] [data-thread-terminal-drawer] {
 }
 html[data-t3-cs-style] [data-thread-terminal-drawer] button {
   border-radius: 7px !important;
-}
-
-/* ── 11. Balanced Chat Column Centering with Inline Details Rail ────────── */
-/* When the floating right-hand thread details rail (280px + 12px right inset)
-   is open on a conversation canvas, reserve its width in --chat-lane-inset-end
-   so the message timeline, composer, and banners visually center between the
-   left sidebar and the right details rail instead of leaning right. */
-html[data-t3-cs-style] [data-chat-canvas="true"]:has(.messages-timeline-scroll):has(aside[data-workspace-area="details"][data-thread-details-panel="inline"]) {
-  --chat-lane-inset-end: 292px !important;
 }
 

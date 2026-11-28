@@ -1,13 +1,16 @@
-// Inject T3 Claude Style (t3-claude-style) into every open T3 Code (Beta) window over CDP.
+// Inject T3 Claude Style (t3-claude-style) into every open T3 Code window over CDP.
 //
-//   node inject.js           one-shot: inject now and exit
-//   node inject.js --watch   daemon mode: auto-inject into new/reloaded windows
-//                            and hot-reload style.css / *.js / config.json
-//   node inject.js --launch  launch T3 Code (Beta) with --remote-debugging-port=0
-//                            (add --relaunch to restart a running instance without CDP)
+//   node inject.js                  one-shot: inject now and exit
+//   node inject.js --watch          daemon mode: auto-inject into new/reloaded windows
+//                                   and hot-reload style.css / *.js / config.json
+//   node inject.js --launch         launch T3 Code with --remote-debugging-port=0
+//                                   (add --relaunch to restart a running instance without CDP;
+//                                    combine with --watch to launch and stay watching)
 const fs = require('fs');
 const path = require('path');
 const {
+  IS_WIN,
+  IS_MAC,
   PID_FILE,
   CONFIG_FILE,
   SETTING_BINDING,
@@ -121,9 +124,14 @@ async function launchWithCdp() {
   }
   const ok = launchT3WithCdp({ port: 0 });
   if (!ok) {
-    throw new Error('未找到 T3 Code (Beta).exe，请手动以 --remote-debugging-port=0 启动');
+    const hint = IS_MAC
+      ? '未找到 T3 Code.app（/Applications 或 ~/Applications）。可设置环境变量 T3_APP_PATH="/Applications/T3 Code (Beta).app" 后重试。'
+      : IS_WIN
+      ? '未找到 T3 Code (Beta).exe，请检查安装目录或设置环境变量 T3_APP_PATH 后重试。'
+      : '未找到 T3 Code 可执行文件，请设置环境变量 T3_APP_PATH 或手动以 --remote-debugging-port=0 启动。';
+    throw new Error(hint);
   }
-  log('[✓] 已以 --remote-debugging-port=0 启动 T3 Code (Beta)');
+  log('[✓] 已以 --remote-debugging-port=0 启动 T3 Code');
 }
 
 function isAlive(pid) {
@@ -162,7 +170,8 @@ function acquireLock() {
           } catch {}
         }
       } else {
-        console.error(`[!] 守护进程已在运行 (PID ${pid})。如需重启请先运行 remove.bat 或附加 --replace`);
+        const stopHint = IS_WIN ? 'remove.bat' : IS_MAC ? 'macos/remove.command 或 t3-claude-style remove' : 't3-claude-style remove';
+        console.error(`[!] 守护进程已在运行 (PID ${pid})。如需重启请先运行 ${stopHint} 或附加 --replace`);
         process.exit(1);
       }
     }
@@ -176,7 +185,7 @@ async function watch() {
   try {
     fs.writeFileSync(LOG_FILE, '');
   } catch {}
-  log(`[*] T3 Claude Style 守护模式启动 (PID ${process.pid})，每 2 秒检查一次窗口`);
+  log(`[*] T3 Claude Style 守护模式启动 (PID ${process.pid} · ${process.platform})，每 2 秒检查一次窗口`);
 
   const attached = new Map();
   let currentConfig = readConfig();
@@ -214,7 +223,8 @@ async function watch() {
     process.exit(code);
   }
 
-  for (const sig of ['SIGINT', 'SIGTERM', 'SIGBREAK']) {
+  const exitSignals = IS_WIN ? ['SIGINT', 'SIGTERM', 'SIGBREAK'] : ['SIGINT', 'SIGTERM', 'SIGHUP'];
+  for (const sig of exitSignals) {
     process.on(sig, () => shutdown(0, `收到信号 ${sig}`));
   }
 
@@ -341,31 +351,35 @@ async function watch() {
     }
   }
 
-  watcher = fs.watch(__dirname, (_, filename) => {
-    if (!filename || !/\.(css|js|json)$/i.test(filename) || filename.startsWith('.')) return;
-    clearTimeout(reloadTimer);
-    reloadTimer = setTimeout(async () => {
-      try {
-        delete require.cache[require.resolve('./cdp')];
-        delete require.cache[require.resolve('./t3-usage-loader')];
-        const freshCdp = require('./cdp');
-        currentConfig = freshCdp.readConfig();
-        expr = freshCdp.buildInjectExpression(currentConfig);
-      } catch (err) {
-        log(`[!] 读取文件失败: ${err.message}`);
-        return;
-      }
-      let n = 0;
-      for (const entry of attached.values()) {
-        if (!entry) continue;
+  try {
+    watcher = fs.watch(__dirname, (_, filename) => {
+      if (!filename || !/\.(css|js|json)$/i.test(filename) || filename.startsWith('.')) return;
+      clearTimeout(reloadTimer);
+      reloadTimer = setTimeout(async () => {
         try {
-          await apply(entry);
-          n++;
-        } catch {}
-      }
-      log(`[↻] ${filename} 已变更，已热更新 ${n} 个窗口`);
-    }, 180);
-  });
+          delete require.cache[require.resolve('./cdp')];
+          delete require.cache[require.resolve('./t3-usage-loader')];
+          const freshCdp = require('./cdp');
+          currentConfig = freshCdp.readConfig();
+          expr = freshCdp.buildInjectExpression(currentConfig);
+        } catch (err) {
+          log(`[!] 读取文件失败: ${err.message}`);
+          return;
+        }
+        let n = 0;
+        for (const entry of attached.values()) {
+          if (!entry) continue;
+          try {
+            await apply(entry);
+            n++;
+          } catch {}
+        }
+        log(`[↻] ${filename} 已变更，已热更新 ${n} 个窗口`);
+      }, 180);
+    });
+  } catch (err) {
+    log(`[!] 文件热监听不可用，已降级为仅定时注入: ${err.message}`);
+  }
 
   process.on('uncaughtException', (err) => log(`[!] 未捕获异常: ${err?.stack || err}`));
   process.on('unhandledRejection', (err) => log(`[!] 未处理 Promise 拒绝: ${err?.stack || err}`));
@@ -373,8 +387,32 @@ async function watch() {
   await tick();
 }
 
-const mainPromise = LAUNCH ? launchWithCdp() : WATCH ? watch() : injectOnce();
-mainPromise.catch((err) => {
-  console.error(`[✗] ${err.message}`);
-  process.exit(1);
-});
+function resolveRunPlan(argv = process.argv) {
+  const launch = argv.includes('--launch');
+  const watchMode = argv.includes('--watch');
+  if (launch && watchMode) return ['launch', 'watch'];
+  if (launch) return ['launch'];
+  if (watchMode) return ['watch'];
+  return ['inject'];
+}
+
+async function runMain() {
+  const plan = resolveRunPlan(process.argv);
+  for (const step of plan) {
+    if (step === 'launch') await launchWithCdp();
+    else if (step === 'watch') await watch();
+    else await injectOnce();
+  }
+}
+
+if (require.main === module) {
+  runMain().catch((err) => {
+    console.error(`[✗] ${err.message}`);
+    process.exit(1);
+  });
+}
+
+module.exports = {
+  resolveRunPlan,
+  updateConfigSetting,
+};
