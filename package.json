@@ -1,6 +1,6 @@
 {
   "name": "t3-claude-style",
-  "version": "1.2.2",
+  "version": "1.2.3",
   "description": "Zero-mod Claude Warm-Linen UI theme, Arc 3D sidebar icons, 32x7 Studio usage heatmap, split model/effort pill & Codex starry reasoning slider for T3 Code (Beta). Cross-platform: Windows, macOS & Linux.",
   "main": "inject.js",
   "bin": {
@@ -13,6 +13,7 @@
     "inject": "node bin/cli.js inject",
     "remove": "node bin/cli.js remove",
     "status": "node bin/cli.js status",
+    "doctor": "node bin/cli.js doctor",
     "test": "node --test test/cross-platform.test.js"
   },
   "os": [
@@ -36,7 +37,7 @@
   "author": "jintianle-lung",
   "license": "MIT",
   "engines": {
-    "node": ">=22.0.0"
+    "node": ">=18.0.0"
   },
   "repository": {
     "type": "git",

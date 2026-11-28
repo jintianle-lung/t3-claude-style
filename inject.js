@@ -5,6 +5,7 @@
 //                                   and hot-reload style.css / *.js / config.json
 //   node inject.js --launch         launch T3 Code with --remote-debugging-port=0
 //                                   (add --relaunch to restart a running instance without CDP;
+//                                    add --verify to wait for CDP & confirm live injection;
 //                                    combine with --watch to launch and stay watching)
 const fs = require('fs');
 const path = require('path');
@@ -16,10 +17,12 @@ const {
   SETTING_BINDING,
   readConfig,
   readPort,
-  listPages,
+  resolveActiveCdp,
   detectT3Process,
+  findT3Install,
   hasRemoteDebuggingFlag,
   launchT3WithCdp,
+  activateMacApp,
   relaunchT3WithCdp,
   formatCdpUnavailableMessage,
   CdpSession,
@@ -29,6 +32,8 @@ const {
 const WATCH = process.argv.includes('--watch');
 const LAUNCH = process.argv.includes('--launch');
 const RELAUNCH = process.argv.includes('--relaunch');
+const VERIFY = process.argv.includes('--verify');
+const DAEMON = process.argv.includes('--daemon');
 const REPLACE_EXISTING = process.argv.includes('--replace');
 const EXIT_ON_HOST_CLOSE_FLAG = process.argv.includes('--exit-on-host-close');
 const LOG_FILE = path.join(__dirname, 'watch.log');
@@ -74,19 +79,33 @@ function updateConfigSetting(key, value) {
   return true;
 }
 
-async function injectOnce() {
-  const port = readPort();
-  if (!port) {
-    const proc = detectT3Process();
-    throw new Error(formatCdpUnavailableMessage({ running: proc.running, port: null }));
+async function waitForActiveCdp(timeoutMs = 12000, requirePages = true) {
+  const deadline = Date.now() + timeoutMs;
+  let lastFound = null;
+  while (Date.now() < deadline) {
+    const active = await resolveActiveCdp();
+    if (active) {
+      lastFound = active;
+      if (!requirePages || active.pages.length > 0) return active;
+    }
+    await new Promise((r) => setTimeout(r, 400));
   }
-  const pages = await listPages(port);
-  if (pages.length === 0) {
-    throw new Error(`T3 Code 调试端口 ${port} 未发现可注入窗口`);
+  return lastFound;
+}
+
+async function injectOnce(preResolvedActive = null) {
+  const active = preResolvedActive || (await resolveActiveCdp());
+  if (!active) {
+    const proc = detectT3Process();
+    const port = readPort();
+    throw new Error(formatCdpUnavailableMessage({ running: proc.running, port }));
+  }
+  if (active.pages.length === 0) {
+    throw new Error(`T3 Code 调试端口 ${active.port} 未发现可注入窗口（若在 macOS 上关闭了窗口，请先点开 T3 Code 主窗口）`);
   }
   const expr = buildInjectExpression();
-  log(`[+] T3 Code 调试端口 ${port}，发现 ${pages.length} 个窗口`);
-  for (const page of pages) {
+  log(`[+] T3 Code 调试端口 ${active.port}（来源: ${active.source}），发现 ${active.pages.length} 个窗口`);
+  for (const page of active.pages) {
     const session = await CdpSession.connect(page.webSocketDebuggerUrl);
     try {
       const res = await session.evaluate(expr);
@@ -98,16 +117,27 @@ async function injectOnce() {
 }
 
 async function launchWithCdp() {
-  const port = readPort();
-  if (port) {
-    try {
-      const pages = await listPages(port);
-      if (pages.length > 0) {
-        log(`[✓] T3 Code 已在调试端口 ${port} 运行 (${pages.length} 个窗口)`);
-        return;
-      }
-    } catch {}
+  const install = findT3Install();
+  const existing = await resolveActiveCdp();
+  if (existing && existing.pages.length > 0) {
+    log(`[✓] T3 Code 已在调试端口 ${existing.port} 运行 (${existing.pages.length} 个窗口)`);
+    if (VERIFY) await injectOnce(existing);
+    return;
   }
+
+  // On macOS, T3 Code stays alive in the Dock with 0 windows after Cmd+W.
+  // If CDP is already active, simply activate the app to reopen a window instead of killing it.
+  if (IS_MAC && existing && existing.pages.length === 0 && install) {
+    log(`[*] T3 Code 已在调试端口 ${existing.port} 后台驻留，正在唤起主窗口...`);
+    activateMacApp(install);
+    const activeAfterWake = await waitForActiveCdp(6000, true);
+    if (activeAfterWake && activeAfterWake.pages.length > 0) {
+      log(`[✓] 已唤起 T3 Code 主窗口 (${activeAfterWake.pages.length} 个窗口)`);
+      if (VERIFY) await injectOnce(activeAfterWake);
+      return;
+    }
+  }
+
   const proc = detectT3Process();
   if (proc.running) {
     if (!RELAUNCH) {
@@ -116,23 +146,57 @@ async function launchWithCdp() {
       );
     }
     log('[*] 正在温和关闭当前 T3 Code 并以 --remote-debugging-port=0 重新启动...');
-    const res = await relaunchT3WithCdp({ port: 0 });
+    const res = await relaunchT3WithCdp({ port: 0, install });
     if (!res.relaunched) {
-      throw new Error(`自动重启失败 (${res.reason})，请手动完全退出 T3 Code 后重试`);
+      throw new Error(`自动重启失败 (${res.reason})，请手动完全退出 T3 Code（macOS 按 Cmd+Q）后重试`);
     }
-    log('[✓] 已重新启动 T3 Code（CDP 远程调试端口已开启）');
-    return;
+    log('[✓] 已重新启动 T3 Code（正在等待 CDP 调试端口就绪...）');
+  } else {
+    const ok = launchT3WithCdp({ port: 0, install });
+    if (!ok) {
+      const hint = IS_MAC
+        ? '未找到 T3 Code.app（/Applications 或 ~/Applications）。可设置环境变量 T3_APP_PATH="/Applications/T3 Code (Beta).app" 后重试。'
+        : IS_WIN
+        ? '未找到 T3 Code (Beta).exe，请检查安装目录或设置环境变量 T3_APP_PATH 后重试。'
+        : '未找到 T3 Code 可执行文件，请设置环境变量 T3_APP_PATH 或手动以 --remote-debugging-port=0 启动。';
+      throw new Error(hint);
+    }
+    log('[✓] 已以 --remote-debugging-port=0 启动 T3 Code（正在等待窗口与调试端口就绪...）');
   }
-  const ok = launchT3WithCdp({ port: 0 });
-  if (!ok) {
-    const hint = IS_MAC
-      ? '未找到 T3 Code.app（/Applications 或 ~/Applications）。可设置环境变量 T3_APP_PATH="/Applications/T3 Code (Beta).app" 后重试。'
-      : IS_WIN
-      ? '未找到 T3 Code (Beta).exe，请检查安装目录或设置环境变量 T3_APP_PATH 后重试。'
-      : '未找到 T3 Code 可执行文件，请设置环境变量 T3_APP_PATH 或手动以 --remote-debugging-port=0 启动。';
-    throw new Error(hint);
+
+  // Wait for CDP to come up; on macOS, if `open -na` didn't forward --remote-debugging-port,
+  // automatically fall back to direct binary execution so the flag is guaranteed to reach argv.
+  if (VERIFY || !WATCH) {
+    let active = await waitForActiveCdp(IS_MAC ? 8000 : 12000, true);
+    if (IS_MAC && (!active || active.pages.length === 0) && install) {
+      const afterProc = detectT3Process();
+      const hasFlag = hasRemoteDebuggingFlag();
+      if (!hasFlag || !active) {
+        log('[↻] macOS open -na 未检测到活跃 CDP 端口，正在切换直连二进制模式重启...');
+        if (afterProc.running) {
+          await relaunchT3WithCdp({ port: 0, install, directBinary: true });
+        } else {
+          launchT3WithCdp({ port: 0, install, directBinary: true });
+        }
+        active = await waitForActiveCdp(10000, true);
+      }
+    }
+    if (!active || active.pages.length === 0) {
+      const afterProc = detectT3Process();
+      const manualCmd =
+        IS_MAC && install
+          ? `"${install.executablePath}" --remote-debugging-port=9222`
+          : 'node bin/cli.js doctor';
+      throw new Error(
+        `T3 Code 启动后 10 秒内未检测到活跃 CDP 端口` +
+          `${afterProc.running ? `（进程已运行 PID: ${afterProc.pids.join(', ')}，hasCdpFlag=${hasRemoteDebuggingFlag()}）` : '（未检测到 T3 Code 主进程）'}。` +
+          `可先完全退出 T3 Code 后在终端执行诊断：node bin/cli.js doctor，或尝试手动启动：${manualCmd}`
+      );
+    }
+    if (VERIFY) {
+      await injectOnce(active);
+    }
   }
-  log('[✓] 已以 --remote-debugging-port=0 启动 T3 Code');
 }
 
 function isAlive(pid) {
@@ -181,12 +245,21 @@ function acquireLock() {
   process.on('exit', releasePidFile);
 }
 
+function getWatchExitSignals(opts = {}) {
+  const isWin = opts.isWin !== undefined ? opts.isWin : IS_WIN;
+  const isDaemon = opts.isDaemon !== undefined ? opts.isDaemon : DAEMON || !process.stdout.isTTY;
+  if (isWin) return ['SIGINT', 'SIGTERM', 'SIGBREAK'];
+  // Detached/background daemons must NOT exit on SIGHUP when Terminal.app closes!
+  return isDaemon ? ['SIGINT', 'SIGTERM'] : ['SIGINT', 'SIGTERM', 'SIGHUP'];
+}
+
 async function watch() {
   acquireLock();
   try {
     fs.writeFileSync(LOG_FILE, '');
   } catch {}
-  log(`[*] T3 Claude Style 守护模式启动 (PID ${process.pid} · ${process.platform})，每 2 秒检查一次窗口`);
+  const isDaemonMode = DAEMON || !process.stdout.isTTY;
+  log(`[*] T3 Claude Style 守护模式启动 (PID ${process.pid} · ${process.platform}${isDaemonMode ? ' · daemon' : ''})，每 2 秒检查一次窗口`);
 
   const attached = new Map();
   let currentConfig = readConfig();
@@ -224,9 +297,12 @@ async function watch() {
     process.exit(code);
   }
 
-  const exitSignals = IS_WIN ? ['SIGINT', 'SIGTERM', 'SIGBREAK'] : ['SIGINT', 'SIGTERM', 'SIGHUP'];
+  const exitSignals = getWatchExitSignals({ isWin: IS_WIN, isDaemon: isDaemonMode });
   for (const sig of exitSignals) {
     process.on(sig, () => shutdown(0, `收到信号 ${sig}`));
+  }
+  if (!IS_WIN && isDaemonMode) {
+    process.on('SIGHUP', () => {});
   }
 
   async function apply(entry) {
@@ -292,15 +368,9 @@ async function watch() {
     busy = true;
     let nextDelayMs = 2000;
     try {
-      const port = readPort();
-      let pages = null;
-      if (port) {
-        try {
-          pages = await listPages(port);
-        } catch {
-          pages = null;
-        }
-      }
+      const active = await resolveActiveCdp();
+      const port = active ? active.port : null;
+      const pages = active ? active.pages : null;
 
       if (port && pages !== null) {
         consecutivePortFailures = 0;
@@ -308,7 +378,7 @@ async function watch() {
         warnedNoCdpSig = '';
         if (port !== lastPort) {
           closeAllSessions();
-          log(`[+] 连接到 T3 Code 调试端口 ${port}`);
+          log(`[+] 连接到 T3 Code 调试端口 ${port}（来源: ${active.source}）`);
           lastPort = port;
         }
         await Promise.all(pages.filter((p) => !attached.has(p.id)).map((p) => attach(p)));
@@ -331,7 +401,7 @@ async function watch() {
             if (!hasRemoteDebuggingFlag()) {
               if (warnedNoCdpSig !== pidSig) {
                 warnedNoCdpSig = pidSig;
-                log(`[!] ${formatCdpUnavailableMessage({ running: true, port })}`);
+                log(`[!] ${formatCdpUnavailableMessage({ running: true, port: readPort() })}`);
               }
               if (currentConfig.autoRelaunchWithCdp && relaunchedPidSig !== pidSig && Date.now() - lastRelaunchAt >= 60000) {
                 relaunchedPidSig = pidSig;
@@ -415,5 +485,6 @@ if (require.main === module) {
 
 module.exports = {
   resolveRunPlan,
+  getWatchExitSignals,
   updateConfigSetting,
 };

@@ -52,6 +52,7 @@ function buildMacLaunchAgentPlist({ nodePath, rootDir, logPath, pathEnv }) {
     <string>${escapeXml(injectPath)}</string>
     <string>--watch</string>
     <string>--replace</string>
+    <string>--daemon</string>
   </array>
   <key>WorkingDirectory</key><string>${escapeXml(rootDir)}</string>
   <key>EnvironmentVariables</key>
@@ -122,22 +123,36 @@ function runNodeScript(scriptName, extraArgs = []) {
   });
 }
 
+function spawnDetachedWatcher(extraArgs = []) {
+  const passthrough = extraArgs.filter((a) => a !== '--detach' && a !== '--bg');
+  const watcher = spawn(
+    process.execPath,
+    [path.join(ROOT, 'inject.js'), '--watch', '--replace', '--daemon', ...passthrough],
+    {
+      detached: true,
+      stdio: 'ignore',
+      cwd: ROOT,
+      windowsHide: true,
+      env: cleanEnv(),
+    }
+  );
+  watcher.unref();
+  return watcher;
+}
+
 function runLaunchDetached(extraArgs = []) {
   ensureConfigFile();
   const passthrough = extraArgs.filter((a) => a !== '--detach' && a !== '--bg');
-  execFileSync(process.execPath, [path.join(ROOT, 'inject.js'), '--launch', '--relaunch', ...passthrough], {
-    stdio: 'inherit',
-    cwd: ROOT,
-    env: cleanEnv(),
-  });
-  const watcher = spawn(process.execPath, [path.join(ROOT, 'inject.js'), '--watch', '--replace'], {
-    detached: true,
-    stdio: 'ignore',
-    cwd: ROOT,
-    windowsHide: true,
-    env: cleanEnv(),
-  });
-  watcher.unref();
+  execFileSync(
+    process.execPath,
+    [path.join(ROOT, 'inject.js'), '--launch', '--relaunch', '--verify', ...passthrough],
+    {
+      stdio: 'inherit',
+      cwd: ROOT,
+      env: cleanEnv(),
+    }
+  );
+  const watcher = spawnDetachedWatcher(passthrough);
   console.log(`[✓] 已在后台启动 T3 Claude Style 守护进程 (PID ${watcher.pid})`);
 }
 
@@ -155,6 +170,7 @@ Zero-mod Claude Warm-Linen UI + Arc 3D Icons + 32x7 Studio Heatmap + Starry Effo
   inject              单次注入当前已打开的 T3 Code 窗口
   remove              一键无痕卸载并还原 T3 Code 原生界面
   status              查看当前系统、T3 应用路径、CDP 端口与守护进程状态
+  doctor              输出完整排错诊断报告（含进程、端口文件与最近日志）
   autostart on|off    开启或关闭开机自启（Windows 启动项 / macOS LaunchAgent）
   -v, --version       显示版本号
   -h, --help          显示帮助信息
@@ -168,15 +184,29 @@ Zero-mod Claude Warm-Linen UI + Arc 3D Icons + 32x7 Studio Heatmap + Starry Effo
   npx github:jintianle-lung/t3-claude-style launch
   t3-claude-style launch --detach
   t3-claude-style status
+  t3-claude-style doctor
   t3-claude-style autostart on
   t3-claude-style remove
 `.trim());
 }
 
-async function printStatus() {
+function tailLogLines(filePath, maxLines = 12) {
+  try {
+    if (!fs.existsSync(filePath)) return [];
+    const lines = fs.readFileSync(filePath, 'utf8').split(/\r?\n/).filter(Boolean);
+    return lines.slice(-maxLines);
+  } catch {
+    return [];
+  }
+}
+
+async function printStatus(verbose = false) {
   const portFile = cdp.resolvePortFile();
   const portFileExists = fs.existsSync(portFile);
-  const port = cdp.readPort();
+  const portCandidates = cdp.readPortCandidates();
+  const activeCdp = await cdp.resolveActiveCdp();
+  const proc = cdp.detectT3Process();
+  const hasCdpFlag = proc.running ? cdp.hasRemoteDebuggingFlag() : false;
   const cfg = cdp.readConfig();
   const install = cdp.findT3Install();
   const autoInfo = getAutostartPaths();
@@ -197,23 +227,67 @@ async function printStatus() {
       }
     }
   }
-  let pageCount = 0;
-  if (port) {
-    try {
-      const pages = await cdp.listPages(port);
-      pageCount = pages.length;
-    } catch {}
-  }
+
   console.log(`T3 Claude Style v${PKG.version}`);
-  console.log(`  系统平台 : ${process.platform} (${process.arch})`);
+  console.log(`  系统平台 : ${process.platform} (${process.arch}) · ${os.release()}`);
   console.log(`  安装目录 : ${ROOT}`);
-  console.log(`  Node 版本: ${process.version}`);
+  console.log(`  Node 版本: ${process.version} (${process.execPath}) · WebSocket=${typeof globalThis.WebSocket === 'function' ? 'native' : 'built-in-rfc6455'}`);
   console.log(`  T3 应用  : ${install ? (install.bundlePath || install.executablePath) : '未自动检测到（可设置环境变量 T3_APP_PATH）'}`);
-  console.log(`  端口文件 : ${portFile} ${portFileExists ? '(已就绪)' : '(未生成)'}`);
-  console.log(`  CDP 端口 : ${port ? `${port} (${pageCount} 个活跃窗口)` : '未检测到（请用 t3-claude-style launch 启动 T3 Code）'}`);
+  if (install && install.bundlePath) {
+    console.log(`  T3 可执行: ${install.executablePath}`);
+  }
+  console.log(`  T3 进程  : ${proc.running ? `运行中 (PID ${proc.pids.join(', ')} · CDP参数=${hasCdpFlag ? '已开启' : '未开启'})` : '未运行'}`);
+  console.log(`  端口文件 : ${portFile} ${portFileExists ? '(存在)' : '(未生成)'}`);
+  if (activeCdp) {
+    console.log(`  CDP 端口 : ${activeCdp.port} (${activeCdp.pages.length} 个活跃窗口 · 来源: ${activeCdp.source})`);
+  } else {
+    const fallbackPort = portCandidates.length > 0 ? portCandidates[0].port : null;
+    console.log(
+      `  CDP 端口 : ${fallbackPort ? `${fallbackPort} (端口无响应/已过期)` : '未检测到（请用 launch 启动 T3 Code）'}`
+    );
+  }
   console.log(`  守护进程 : ${watchAlive ? `运行中 (PID ${watchPid})` : '未运行'}`);
   console.log(`  开机自启 : ${autoInfo.file ? (autostartEnabled ? `已开启 (${autoInfo.file})` : '未开启') : 'Linux 请使用 systemd user service'}`);
   console.log(`  当前配色 : ${cfg.palette} | 首页仪表盘: ${cfg.homeLayout} | 滑块风格: ${cfg.effortSliderStyle} | 桌宠: ${cfg.mascot}`);
+
+  if (verbose) {
+    console.log('\n--- 详细诊断 / Diagnostics ---');
+    console.log('  候选端口文件:');
+    for (const p of cdp.getPortFileCandidates()) {
+      const exists = fs.existsSync(p);
+      let summary = '不存在';
+      if (exists) {
+        try {
+          const st = fs.statSync(p);
+          const firstLine = fs.readFileSync(p, 'utf8').split(/\r?\n/)[0].trim();
+          summary = `port=${firstLine} mtime=${new Date(st.mtimeMs).toISOString()}`;
+        } catch (e) {
+          summary = `读取失败: ${e.message}`;
+        }
+      }
+      console.log(`    - ${p} [${summary}]`);
+    }
+    if (proc.entries && proc.entries.length > 0) {
+      console.log('  检测到的主进程:');
+      for (const e of proc.entries) {
+        console.log(`    - PID ${e.pid}: ${e.args}`);
+      }
+    }
+    const watchLog = tailLogLines(path.join(ROOT, 'watch.log'), 12);
+    if (watchLog.length > 0) {
+      console.log('  最近 watch.log:');
+      for (const l of watchLog) console.log(`    ${l}`);
+    } else {
+      console.log('  最近 watch.log: (空或尚未生成)');
+    }
+    if (IS_MAC) {
+      const launchdLog = tailLogLines(path.join(ROOT, 'launchd.log'), 8);
+      if (launchdLog.length > 0) {
+        console.log('  最近 launchd.log:');
+        for (const l of launchdLog) console.log(`    ${l}`);
+      }
+    }
+  }
 }
 
 function handleAutostart(mode) {
@@ -273,7 +347,7 @@ function handleAutostart(mode) {
     return;
   }
   console.log('Linux 环境下可将以下命令加入桌面自启或 systemd user service:');
-  console.log(`  "${process.execPath}" "${path.join(ROOT, 'inject.js')}" --watch --replace`);
+  console.log(`  "${process.execPath}" "${path.join(ROOT, 'inject.js')}" --watch --replace --daemon`);
 }
 
 function main() {
@@ -295,15 +369,7 @@ function main() {
   } else if (cmd === 'watch') {
     if (detach) {
       ensureConfigFile();
-      const passthrough = rest.filter((a) => a !== '--detach' && a !== '--bg');
-      const watcher = spawn(process.execPath, [path.join(ROOT, 'inject.js'), '--watch', '--replace', ...passthrough], {
-        detached: true,
-        stdio: 'ignore',
-        cwd: ROOT,
-        windowsHide: true,
-        env: cleanEnv(),
-      });
-      watcher.unref();
+      const watcher = spawnDetachedWatcher(rest);
       console.log(`[✓] 已在后台启动 T3 Claude Style 守护进程 (PID ${watcher.pid})`);
     } else {
       runNodeScript('inject.js', ['--watch', '--replace', ...rest]);
@@ -312,8 +378,9 @@ function main() {
     runNodeScript('inject.js', rest);
   } else if (cmd === 'remove' || cmd === 'uninstall' || cmd === 'restore') {
     runNodeScript('remove.js', rest);
-  } else if (cmd === 'status') {
-    printStatus().catch((e) => {
+  } else if (cmd === 'status' || cmd === 'doctor') {
+    const verbose = cmd === 'doctor' || rest.includes('--verbose') || rest.includes('-v');
+    printStatus(verbose).catch((e) => {
       console.error(e.message || e);
       process.exit(1);
     });

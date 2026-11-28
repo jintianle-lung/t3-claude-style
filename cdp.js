@@ -1,21 +1,254 @@
 // Chrome DevTools Protocol (CDP) helpers for T3 Claude Style (t3-claude-style).
-// Zero-mod live injector for T3 Code (Beta) — Node >= 22 (zero external dependencies).
+// Zero-mod live injector for T3 Code (Beta) — Node >= 18 (zero external dependencies).
 // Cross-platform support: Windows, macOS (Apple Silicon & Intel), Linux.
+const crypto = require('crypto');
 const fs = require('fs');
+const http = require('http');
 const os = require('os');
 const path = require('path');
 const { execFileSync, spawn } = require('child_process');
 const { loadT3UsageRecords } = require('./t3-usage-loader');
 
 const STYLE_ID = 't3-claude-style-css';
-const PLUGIN_VERSION = '1.2.2';
+const PLUGIN_VERSION = '1.2.3';
 const SETTING_BINDING = '__t3ClaudeStyleSetting';
 const MAC_BUNDLE_ID = 'com.t3tools.t3code';
+const MAC_BUNDLE_IDS = ['com.t3tools.t3code', 'com.t3tools.t3code.dev'];
 const IS_MAC = process.platform === 'darwin';
 const IS_WIN = process.platform === 'win32';
 const IS_LINUX = process.platform === 'linux';
 
-const USER_DATA_DIR_NAMES = ['t3code-v2', 'T3 Code (Beta)', 'T3 Code', 't3code'];
+const USER_DATA_DIR_NAMES = [
+  't3code-v2',
+  'T3 Code (Beta)',
+  'T3 Code (Alpha)',
+  'T3 Code (Nightly)',
+  'T3 Code',
+  't3code',
+  't3code-dev',
+  'T3 Code (Dev)',
+];
+
+// Minimal zero-dependency RFC 6455 loopback WebSocket client for Node 18/20
+// where globalThis.WebSocket is not yet enabled by default.
+class LoopbackWebSocket {
+  constructor(wsUrl) {
+    this.url = wsUrl;
+    this.readyState = 0; // CONNECTING
+    this.socket = null;
+    this._listeners = new Map();
+    this._rxBuf = Buffer.alloc(0);
+    this._fragOpcode = 0;
+    this._fragChunks = [];
+    this._closedEmitted = false;
+    this._connect();
+  }
+
+  addEventListener(type, fn, opts) {
+    if (!this._listeners.has(type)) this._listeners.set(type, []);
+    this._listeners.get(type).push({ fn, once: Boolean(opts && opts.once) });
+  }
+
+  _emit(type, evt) {
+    const list = this._listeners.get(type);
+    if (!list || list.length === 0) return;
+    const copy = list.slice();
+    this._listeners.set(
+      type,
+      list.filter((item) => !item.once)
+    );
+    for (const item of copy) {
+      try {
+        item.fn(evt);
+      } catch {}
+    }
+  }
+
+  _emitCloseOnce() {
+    if (this._closedEmitted) return;
+    this._closedEmitted = true;
+    this.readyState = 3; // CLOSED
+    this._emit('close', {});
+  }
+
+  _connect() {
+    let parsed;
+    try {
+      parsed = new URL(this.url);
+    } catch (err) {
+      queueMicrotask(() => {
+        this._emit('error', { error: err });
+        this._emitCloseOnce();
+      });
+      return;
+    }
+
+    const key = crypto.randomBytes(16).toString('base64');
+    const req = http.request({
+      hostname: parsed.hostname,
+      port: Number(parsed.port) || 80,
+      path: `${parsed.pathname || '/'}${parsed.search || ''}`,
+      method: 'GET',
+      headers: {
+        Connection: 'Upgrade',
+        Upgrade: 'websocket',
+        'Sec-WebSocket-Key': key,
+        'Sec-WebSocket-Version': '13',
+      },
+    });
+
+    req.on('upgrade', (res, socket, head) => {
+      if (this.readyState === 3) {
+        socket.destroy();
+        return;
+      }
+      this.socket = socket;
+      this.readyState = 1; // OPEN
+      socket.setNoDelay(true);
+      socket.on('data', (chunk) => this._onData(chunk));
+      socket.on('error', (err) => {
+        this._emit('error', { error: err });
+        this._emitCloseOnce();
+      });
+      socket.on('close', () => this._emitCloseOnce());
+      socket.on('end', () => this._emitCloseOnce());
+      this._emit('open', {});
+      if (head && head.length > 0) this._onData(head);
+    });
+
+    req.on('response', (res) => {
+      res.resume();
+      this._emit('error', { error: new Error(`WebSocket upgrade rejected (${res.statusCode})`) });
+      this._emitCloseOnce();
+    });
+
+    req.on('error', (err) => {
+      this._emit('error', { error: err });
+      this._emitCloseOnce();
+    });
+
+    req.end();
+  }
+
+  _writeFrame(opcode, payloadBuf) {
+    if (!this.socket || this.readyState !== 1) return;
+    const payload = Buffer.isBuffer(payloadBuf) ? payloadBuf : Buffer.from(String(payloadBuf), 'utf8');
+    const len = payload.length;
+    let headerLen = 2;
+    if (len >= 126 && len <= 65535) headerLen = 4;
+    else if (len > 65535) headerLen = 10;
+
+    const frame = Buffer.allocUnsafe(headerLen + 4 + len);
+    frame[0] = 0x80 | (opcode & 0x0f);
+    if (len < 126) {
+      frame[1] = 0x80 | len;
+    } else if (len <= 65535) {
+      frame[1] = 0x80 | 126;
+      frame.writeUInt16BE(len, 2);
+    } else {
+      frame[1] = 0x80 | 127;
+      frame.writeBigUInt64BE(BigInt(len), 2);
+    }
+    const mask = crypto.randomBytes(4);
+    mask.copy(frame, headerLen);
+    const dataOffset = headerLen + 4;
+    for (let i = 0; i < len; i++) {
+      frame[dataOffset + i] = payload[i] ^ mask[i & 3];
+    }
+    try {
+      this.socket.write(frame);
+    } catch {}
+  }
+
+  send(data) {
+    this._writeFrame(0x1, Buffer.from(String(data), 'utf8'));
+  }
+
+  close() {
+    if (this.readyState === 3) return;
+    if (this.socket && this.readyState === 1) {
+      try {
+        this._writeFrame(0x8, Buffer.alloc(0));
+      } catch {}
+      try {
+        this.socket.end();
+      } catch {}
+    }
+    this._emitCloseOnce();
+  }
+
+  _onData(chunk) {
+    this._rxBuf = this._rxBuf.length === 0 ? chunk : Buffer.concat([this._rxBuf, chunk]);
+    while (this._rxBuf.length >= 2) {
+      const b0 = this._rxBuf[0];
+      const b1 = this._rxBuf[1];
+      const fin = (b0 & 0x80) !== 0;
+      const opcode = b0 & 0x0f;
+      const masked = (b1 & 0x80) !== 0;
+      let payloadLen = b1 & 0x7f;
+      let offset = 2;
+
+      if (payloadLen === 126) {
+        if (this._rxBuf.length < 4) return;
+        payloadLen = this._rxBuf.readUInt16BE(2);
+        offset = 4;
+      } else if (payloadLen === 127) {
+        if (this._rxBuf.length < 10) return;
+        payloadLen = Number(this._rxBuf.readBigUInt64BE(2));
+        offset = 10;
+      }
+
+      const maskLen = masked ? 4 : 0;
+      if (this._rxBuf.length < offset + maskLen + payloadLen) return;
+
+      let payload = this._rxBuf.subarray(offset + maskLen, offset + maskLen + payloadLen);
+      if (masked) {
+        const mask = this._rxBuf.subarray(offset, offset + 4);
+        const unmasked = Buffer.allocUnsafe(payloadLen);
+        for (let i = 0; i < payloadLen; i++) unmasked[i] = payload[i] ^ mask[i & 3];
+        payload = unmasked;
+      } else {
+        payload = Buffer.from(payload);
+      }
+      this._rxBuf = this._rxBuf.subarray(offset + maskLen + payloadLen);
+
+      if (opcode === 0x8) {
+        this.close();
+        return;
+      }
+      if (opcode === 0x9) {
+        this._writeFrame(0xa, payload);
+        continue;
+      }
+      if (opcode === 0xa) continue;
+
+      if (opcode !== 0x0) {
+        if (fin) {
+          if (opcode === 0x1) this._emit('message', { data: payload.toString('utf8') });
+        } else {
+          this._fragOpcode = opcode;
+          this._fragChunks = [payload];
+        }
+      } else if (this._fragOpcode) {
+        this._fragChunks.push(payload);
+        if (fin) {
+          const full = Buffer.concat(this._fragChunks);
+          const op = this._fragOpcode;
+          this._fragOpcode = 0;
+          this._fragChunks = [];
+          if (op === 0x1) this._emit('message', { data: full.toString('utf8') });
+        }
+      }
+    }
+  }
+}
+
+function createWebSocket(wsUrl) {
+  if (typeof globalThis.WebSocket === 'function') {
+    return new globalThis.WebSocket(wsUrl);
+  }
+  return new LoopbackWebSocket(wsUrl);
+}
 
 function getAppDataDir(platform = process.platform, env = process.env, homedir = os.homedir()) {
   if (platform === 'darwin') {
@@ -89,13 +322,20 @@ function readConfig() {
   }
 }
 
-function readPort(opts = {}) {
+function readPortCandidates(opts = {}) {
   const env = opts.env || process.env;
   const fsImpl = opts.fsImpl || fs;
+  const results = [];
+  const seenPorts = new Set();
+
   if (env.T3_CDP_PORT) {
     const parsed = parseInt(env.T3_CDP_PORT, 10);
-    if (Number.isInteger(parsed) && parsed > 0) return parsed;
+    if (Number.isInteger(parsed) && parsed > 0) {
+      results.push({ port: parsed, source: 'env:T3_CDP_PORT', filePath: null, mtimeMs: Date.now() });
+      seenPorts.add(parsed);
+    }
   }
+
   const candidates = getPortFileCandidates(opts);
   const existing = [];
   for (const filePath of candidates) {
@@ -111,17 +351,53 @@ function readPort(opts = {}) {
     try {
       const text = fsImpl.readFileSync(item.filePath, 'utf8');
       const port = parseInt(text.split(/\r?\n/)[0].trim(), 10);
-      if (Number.isInteger(port) && port > 0) return port;
+      if (Number.isInteger(port) && port > 0 && !seenPorts.has(port)) {
+        seenPorts.add(port);
+        results.push({ port, source: item.filePath, filePath: item.filePath, mtimeMs: item.mtimeMs });
+      }
     } catch {}
   }
-  return null;
+  return results;
 }
 
-async function listPages(port) {
-  const res = await fetch(`http://127.0.0.1:${port}/json/list`, {
-    signal: AbortSignal.timeout(2000),
+function readPort(opts = {}) {
+  const list = readPortCandidates(opts);
+  return list.length > 0 ? list[0].port : null;
+}
+
+function httpGetJson(urlStr, timeoutMs = 2000) {
+  if (typeof globalThis.fetch === 'function') {
+    const signal = typeof AbortSignal !== 'undefined' && typeof AbortSignal.timeout === 'function'
+      ? AbortSignal.timeout(timeoutMs)
+      : undefined;
+    return fetch(urlStr, signal ? { signal } : undefined).then((res) => {
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      return res.json();
+    });
+  }
+  return new Promise((resolve, reject) => {
+    const req = http.get(urlStr, { timeout: timeoutMs }, (res) => {
+      let body = '';
+      res.setEncoding('utf8');
+      res.on('data', (chunk) => (body += chunk));
+      res.on('end', () => {
+        try {
+          resolve(JSON.parse(body));
+        } catch (err) {
+          reject(err);
+        }
+      });
+    });
+    req.on('timeout', () => {
+      req.destroy(new Error('HTTP timeout'));
+    });
+    req.on('error', reject);
   });
-  const targets = await res.json();
+}
+
+async function listPages(port, timeoutMs = 2000) {
+  const targets = await httpGetJson(`http://127.0.0.1:${port}/json/list`, timeoutMs);
+  if (!Array.isArray(targets)) return [];
   return targets.filter(
     (t) =>
       t.type === 'page' &&
@@ -130,6 +406,99 @@ async function listPages(port) {
       !t.url.startsWith('devtools://') &&
       !t.url.startsWith('data:')
   );
+}
+
+function parseLsofListeningPorts(output) {
+  const ports = new Set();
+  for (const rawLine of String(output || '').split(/\r?\n/)) {
+    const line = rawLine.trim();
+    if (!line || !/LISTEN/i.test(line)) continue;
+    // Matches 127.0.0.1:50099 (LISTEN), [::1]:50099 (LISTEN), localhost:9222 (LISTEN), *:9222 (LISTEN)
+    const m = line.match(/(?:127\.0\.0\.1|\[::1\]|localhost|\*):(\d+)\s+\(LISTEN\)/i);
+    if (m) {
+      const port = parseInt(m[1], 10);
+      if (Number.isInteger(port) && port > 0 && port <= 65535) ports.add(port);
+    }
+  }
+  return Array.from(ports);
+}
+
+function queryUnixListeningPorts(pids) {
+  if (!Array.isArray(pids) || pids.length === 0) return [];
+  try {
+    const out = execFileSync(
+      'lsof',
+      ['-nP', '-iTCP', '-sTCP:LISTEN', '-a', '-p', pids.join(',')],
+      {
+        encoding: 'utf8',
+        timeout: 2500,
+        stdio: ['ignore', 'pipe', 'ignore'],
+      }
+    );
+    return parseLsofListeningPorts(out);
+  } catch {
+    return [];
+  }
+}
+
+async function probeCdpPort(port, timeoutMs = 1200) {
+  try {
+    const pages = await listPages(port, timeoutMs);
+    return { ok: true, port, pages };
+  } catch {
+    return { ok: false, port, pages: [] };
+  }
+}
+
+async function resolveActiveCdp(opts = {}) {
+  // 1. Check env override + all existing DevToolsActivePort files (newest first)
+  const candidates = readPortCandidates(opts);
+  const tried = new Set();
+
+  for (const item of candidates) {
+    tried.add(item.port);
+    const probe = await probeCdpPort(item.port, 1600);
+    if (probe.ok) {
+      return { port: item.port, pages: probe.pages, source: item.source };
+    }
+  }
+
+  // 2. macOS / Linux fallback: check explicit --remote-debugging-port=NNNN in ps args
+  //    or listening loopback TCP sockets owned by the T3 Code main PID via lsof.
+  if ((IS_MAC || IS_LINUX) && !opts.skipProcessProbe) {
+    try {
+      const entries = parsePsOutput(queryUnixPs(), process.platform);
+      for (const entry of entries) {
+        if (entry.cdpPort && !tried.has(entry.cdpPort)) {
+          tried.add(entry.cdpPort);
+          const probe = await probeCdpPort(entry.cdpPort, 1200);
+          if (probe.ok) {
+            return { port: entry.cdpPort, pages: probe.pages, source: `ps:pid:${entry.pid}` };
+          }
+        }
+      }
+      const mainPids = entries.map((e) => e.pid);
+      if (mainPids.length > 0) {
+        const ports = queryUnixListeningPorts(mainPids);
+        for (const port of ports) {
+          if (tried.has(port)) continue;
+          tried.add(port);
+          // Verify it is actually a Chromium/Electron CDP endpoint before accepting
+          try {
+            const ver = await httpGetJson(`http://127.0.0.1:${port}/json/version`, 900);
+            if (ver && (ver.webSocketDebuggerUrl || ver.Browser)) {
+              const probe = await probeCdpPort(port, 1200);
+              if (probe.ok) {
+                return { port, pages: probe.pages, source: `lsof:pid:${mainPids.join(',')}` };
+              }
+            }
+          } catch {}
+        }
+      }
+    } catch {}
+  }
+
+  return null;
 }
 
 class CdpSession {
@@ -174,7 +543,7 @@ class CdpSession {
 
   static connect(wsUrl, timeoutMs = 3000) {
     return new Promise((resolve, reject) => {
-      const ws = new WebSocket(wsUrl);
+      const ws = createWebSocket(wsUrl);
       const timer = setTimeout(() => {
         ws.close();
         reject(new Error('CDP connect timeout'));
@@ -385,7 +754,7 @@ function cleanChildEnv() {
   return env;
 }
 
-const WIN_EXE_NAMES = new Set(['t3 code (beta).exe', 't3 code.exe', 't3code.exe']);
+const WIN_EXE_NAMES = new Set(['t3 code (beta).exe', 't3 code.exe', 't3 code (alpha).exe', 't3 code (nightly).exe', 't3code.exe']);
 
 function parseTasklistCsv(output) {
   const pids = [];
@@ -401,9 +770,11 @@ function parseTasklistCsv(output) {
   return pids;
 }
 
-const UNIX_HELPER_RE = /(?:Helper(?:\s*\([^)]*\))?\.app|\s--type=(?:renderer|gpu-process|utility|zygote|crashpad-handler|broker)|chrome_crashpad_handler|crashpad|ShipIt|Squirrel)/i;
+// Excludes Chromium helpers AND T3 Code's ELECTRON_RUN_AS_NODE backend/worker subprocesses
+// which share the main .app binary path (server/dist/bin.mjs, acp-mcp-bridge, recovery/snapshot workers).
+const UNIX_HELPER_RE = /(?:Helper(?:\s*\([^)]*\))?\.app|\s--type=(?:renderer|gpu-process|utility|zygote|crashpad-handler|broker)|chrome_crashpad_handler|crashpad|ShipIt|Squirrel|--require\b[^\n]*compileCache|apps\/server\/dist\/|server\.asar|acp-mcp-bridge|--bootstrap-fd\b|DesktopBackendRecoveryWorker|GlobalShiftShortcutWorker|SnapShotAccessibilityWorker|RegionSnapShotWorker|t3-resource-monitor)/i;
 const UNIX_SELF_RE = /(?:t3-claude-style|inject\.js|remove\.js|bin\/cli\.js|\bnode\b[^\n]*t3-claude-style)/i;
-const MAC_T3_MAIN_RE = /(?:T3 Code(?:\s*\([^)]*\))?\.app\/Contents\/MacOS\/|\/t3code(?:\s|$))/i;
+const MAC_T3_MAIN_RE = /(?:T3\s*Code[^/\n]*\.app\/Contents\/MacOS\/|\/t3code(?:\s|$))/i;
 const LINUX_T3_MAIN_RE = /(?:\/t3code(?:\s|$)|\/t3-code(?:\s|$)|T3\s*Code(?:\s*\([^)]*\))?\.AppImage)/i;
 
 function parsePsOutput(output, platform = process.platform) {
@@ -420,10 +791,13 @@ function parsePsOutput(output, platform = process.platform) {
     if (UNIX_SELF_RE.test(args)) continue;
     if (!mainRe.test(args)) continue;
     if (UNIX_HELPER_RE.test(args)) continue;
+    const portMatch = args.match(/--remote-debugging-port(?:=|\s+)(\d+)/i);
+    const parsedPort = portMatch ? parseInt(portMatch[1], 10) : null;
     entries.push({
       pid,
       args,
       hasCdpFlag: /--remote-debugging-port(?:=|\s|$)/i.test(args),
+      cdpPort: Number.isInteger(parsedPort) && parsedPort > 0 ? parsedPort : null,
     });
   }
   return entries;
@@ -452,7 +826,7 @@ function detectT3Process() {
     if (IS_MAC || IS_LINUX) {
       const entries = parsePsOutput(queryUnixPs(), process.platform);
       const pids = entries.map((e) => e.pid);
-      return { running: pids.length > 0, pids };
+      return { running: pids.length > 0, pids, entries };
     }
     return { running: false, pids: [] };
   } catch {
@@ -503,6 +877,22 @@ function resolveMacAppBundle(bundlePath, fsImpl = fs) {
   }
 }
 
+function scanMacApplicationsDirs(homedir, fsImpl = fs) {
+  const roots = ['/Applications', path.join(homedir, 'Applications')];
+  const matches = [];
+  for (const dir of roots) {
+    try {
+      if (!fsImpl.existsSync(dir)) continue;
+      for (const entry of fsImpl.readdirSync(dir)) {
+        if (/^t3\s*code.*\.app$/i.test(entry)) {
+          matches.push(path.join(dir, entry));
+        }
+      }
+    } catch {}
+  }
+  return matches;
+}
+
 function findT3Install(opts = {}) {
   const platform = opts.platform || process.platform;
   const env = opts.env || process.env;
@@ -529,6 +919,8 @@ function findT3Install(opts = {}) {
     const candidates = [
       path.join(localAppData, 'Programs', 't3code', 'T3 Code (Beta).exe'),
       path.join(localAppData, 'Programs', 't3code', 'T3 Code.exe'),
+      path.join(localAppData, 'Programs', 't3code', 'T3 Code (Nightly).exe'),
+      path.join(localAppData, 'Programs', 't3code', 'T3 Code (Alpha).exe'),
       path.join(localAppData, 'Programs', 'T3 Code', 'T3 Code (Beta).exe'),
       path.join(localAppData, 'Programs', 'T3 Code', 'T3 Code.exe'),
       path.join(progFiles, 'T3 Code', 'T3 Code (Beta).exe'),
@@ -546,26 +938,43 @@ function findT3Install(opts = {}) {
     const appCandidates = [
       '/Applications/T3 Code (Beta).app',
       '/Applications/T3 Code.app',
+      '/Applications/T3 Code (Nightly).app',
+      '/Applications/T3 Code (Alpha).app',
+      '/Applications/T3Code.app',
       path.join(homedir, 'Applications', 'T3 Code (Beta).app'),
       path.join(homedir, 'Applications', 'T3 Code.app'),
+      path.join(homedir, 'Applications', 'T3 Code (Nightly).app'),
+      path.join(homedir, 'Applications', 'T3 Code (Alpha).app'),
+      path.join(homedir, 'Applications', 'T3Code.app'),
+      ...scanMacApplicationsDirs(homedir, fsImpl),
     ];
+    const seen = new Set();
     for (const bundle of appCandidates) {
+      if (seen.has(bundle)) continue;
+      seen.add(bundle);
       const resolved = resolveMacAppBundle(bundle, fsImpl);
       if (resolved) return resolved;
     }
     if (!opts.skipSpotlight) {
       try {
-        const out = execFileSync(
-          'mdfind',
-          [`kMDItemCFBundleIdentifier == '${MAC_BUNDLE_ID}'`],
-          { encoding: 'utf8', timeout: 2500, stdio: ['ignore', 'pipe', 'ignore'] }
-        );
-        for (const line of out.split(/\r?\n/)) {
-          const bundle = line.trim();
-          if (bundle.endsWith('.app')) {
-            const resolved = resolveMacAppBundle(bundle, fsImpl);
-            if (resolved) return resolved;
-          }
+        const query = `${MAC_BUNDLE_IDS.map((id) => `kMDItemCFBundleIdentifier == '${id}'`).join(' || ')} || kMDItemFSName == '*T3 Code*.app'c`;
+        const out = execFileSync('mdfind', [query], {
+          encoding: 'utf8',
+          timeout: 2500,
+          stdio: ['ignore', 'pipe', 'ignore'],
+        });
+        const found = out
+          .split(/\r?\n/)
+          .map((s) => s.trim())
+          .filter((b) => b.endsWith('.app') && !b.includes('/.Trash/'));
+        // Prefer /Applications and ~/Applications over mounted DMG volumes (/Volumes/)
+        found.sort((a, b) => {
+          const score = (p) => (p.startsWith('/Applications/') ? 0 : p.startsWith(path.join(homedir, 'Applications')) ? 1 : p.startsWith('/Volumes/') ? 3 : 2);
+          return score(a) - score(b);
+        });
+        for (const bundle of found) {
+          const resolved = resolveMacAppBundle(bundle, fsImpl);
+          if (resolved) return resolved;
         }
       } catch {}
     }
@@ -617,7 +1026,7 @@ function hasRemoteDebuggingFlag() {
           '-NoProfile',
           '-NonInteractive',
           '-Command',
-          "Get-CimInstance Win32_Process -Filter \"Name='T3 Code (Beta).exe' OR Name='T3 Code.exe'\" | Select-Object -ExpandProperty CommandLine",
+          "Get-CimInstance Win32_Process -Filter \"Name='T3 Code (Beta).exe' OR Name='T3 Code.exe' OR Name='T3 Code (Nightly).exe'\" | Select-Object -ExpandProperty CommandLine",
         ],
         {
           encoding: 'utf8',
@@ -653,17 +1062,19 @@ function buildLaunchSpec(opts = {}) {
   const flag = `--remote-debugging-port=${cdpPort}`;
   const install = opts.install || findT3Install({ ...opts, platform });
   if (!install) return null;
-  if (platform === 'darwin' && install.bundlePath) {
+  if (platform === 'darwin' && install.bundlePath && !opts.directBinary) {
     return {
       command: 'open',
       args: ['-na', install.bundlePath, '--args', flag],
       install,
+      mode: 'open',
     };
   }
   return {
     command: install.executablePath,
     args: [flag],
     install,
+    mode: 'direct',
   };
 }
 
@@ -680,9 +1091,21 @@ function launchT3WithCdp(opts = {}) {
   return true;
 }
 
-function quitT3Gracefully(install) {
+function activateMacApp(install) {
+  if (!IS_MAC || !install) return false;
+  try {
+    const target = install.bundlePath || install.appName;
+    if (!target) return false;
+    execFileSync('open', ['-a', target], { timeout: 3000, stdio: 'ignore' });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+function quitT3Gracefully(install, opts = {}) {
   if (IS_WIN) {
-    for (const exe of ['T3 Code (Beta).exe', 'T3 Code.exe']) {
+    for (const exe of ['T3 Code (Beta).exe', 'T3 Code.exe', 'T3 Code (Nightly).exe', 'T3 Code (Alpha).exe']) {
       try {
         execFileSync('taskkill', ['/IM', exe], {
           timeout: 4000,
@@ -694,20 +1117,32 @@ function quitT3Gracefully(install) {
     return;
   }
   if (IS_MAC) {
-    try {
-      execFileSync('osascript', ['-e', `tell application id "${MAC_BUNDLE_ID}" to quit`], {
-        timeout: 4000,
-        stdio: 'ignore',
-      });
-    } catch {}
-    if (install && install.appName) {
-      const safeName = install.appName.replace(/["\\]/g, '');
+    // Prefer direct SIGTERM on the filtered main GUI PID(s): Electron handles SIGTERM
+    // gracefully via before-quit WITHOUT triggering macOS Automation TCC permission popups.
+    const proc = detectT3Process();
+    let signaled = false;
+    for (const pid of proc.pids) {
       try {
-        execFileSync('osascript', ['-e', `tell application "${safeName}" to quit`], {
-          timeout: 3000,
+        process.kill(pid, 'SIGTERM');
+        signaled = true;
+      } catch {}
+    }
+    if (opts.useOsascript || !signaled) {
+      try {
+        execFileSync('osascript', ['-e', `tell application id "${MAC_BUNDLE_ID}" to quit`], {
+          timeout: 2500,
           stdio: 'ignore',
         });
       } catch {}
+      if (install && install.appName) {
+        const safeName = install.appName.replace(/["\\]/g, '');
+        try {
+          execFileSync('osascript', ['-e', `tell application "${safeName}" to quit`], {
+            timeout: 2000,
+            stdio: 'ignore',
+          });
+        } catch {}
+      }
     }
     return;
   }
@@ -722,8 +1157,8 @@ function quitT3Gracefully(install) {
 }
 
 async function relaunchT3WithCdp(opts = {}) {
-  const waitMs = Number.isInteger(opts.waitMs) && opts.waitMs > 0 ? opts.waitMs : 8000;
-  const install = findT3Install(opts);
+  const waitMs = Number.isInteger(opts.waitMs) && opts.waitMs > 0 ? opts.waitMs : 10000;
+  const install = opts.install || findT3Install(opts);
   if (!install) {
     return { relaunched: false, reason: 'executable-not-found' };
   }
@@ -737,12 +1172,9 @@ async function relaunchT3WithCdp(opts = {}) {
   }
 
   if (IS_MAC && detectT3Process().running) {
-    for (const pid of detectT3Process().pids) {
-      try {
-        process.kill(pid, 'SIGTERM');
-      } catch {}
-    }
-    const hardDeadline = Date.now() + Math.max(1500, waitMs - 4500);
+    // Retry SIGTERM + optional osascript fallback if before-quit shutdown is still wrapping up
+    quitT3Gracefully(install, { useOsascript: true });
+    const hardDeadline = Date.now() + Math.max(2500, waitMs - 4500);
     while (Date.now() < hardDeadline) {
       if (!detectT3Process().running) break;
       await new Promise((r) => setTimeout(r, 200));
@@ -755,7 +1187,7 @@ async function relaunchT3WithCdp(opts = {}) {
   removeStalePortFile();
   await new Promise((r) => setTimeout(r, 350));
   const launched = launchT3WithCdp({ ...opts, install });
-  return { relaunched: launched, reason: launched ? 'ok' : 'launch-failed' };
+  return { relaunched: launched, reason: launched ? 'ok' : 'launch-failed', install };
 }
 
 function formatCdpUnavailableMessage({ running, port }, platform = process.platform) {
@@ -764,7 +1196,7 @@ function formatCdpUnavailableMessage({ running, port }, platform = process.platf
   if (platform === 'win32') {
     launchHint = '双击 launch.bat 或运行 t3-claude-style launch 启动';
   } else if (platform === 'darwin') {
-    launchHint = '双击 macos/launch.command 或在终端运行 t3-claude-style launch 启动';
+    launchHint = '双击 macos/launch.command 或在终端运行 node ~/.t3-claude-style/bin/cli.js launch --detach 启动';
   } else {
     launchHint = '在终端运行 t3-claude-style launch 或以 --remote-debugging-port=0 启动 T3 Code';
   }
@@ -779,6 +1211,7 @@ module.exports = {
   PLUGIN_VERSION,
   SETTING_BINDING,
   MAC_BUNDLE_ID,
+  MAC_BUNDLE_IDS,
   IS_MAC,
   IS_WIN,
   IS_LINUX,
@@ -789,16 +1222,25 @@ module.exports = {
   PID_FILE,
   CONFIG_FILE,
   DEFAULT_CONFIG,
+  LoopbackWebSocket,
+  createWebSocket,
   getAppDataDir,
   getPortFileCandidates,
   resolvePortFile,
   readConfig,
+  readPortCandidates,
   readPort,
   listPages,
+  parseLsofListeningPorts,
+  queryUnixListeningPorts,
+  probeCdpPort,
+  resolveActiveCdp,
   parseTasklistCsv,
   parsePsOutput,
+  queryUnixPs,
   parsePlistExecutableName,
   resolveMacAppBundle,
+  scanMacApplicationsDirs,
   detectT3Process,
   findT3Install,
   findT3Executable,
@@ -806,11 +1248,11 @@ module.exports = {
   removeStalePortFile,
   buildLaunchSpec,
   launchT3WithCdp,
+  activateMacApp,
+  quitT3Gracefully,
   relaunchT3WithCdp,
   formatCdpUnavailableMessage,
   CdpSession,
-  readCss,
-  readRuntimeBundle,
   buildInjectExpression,
   REMOVE_EXPRESSION,
 };

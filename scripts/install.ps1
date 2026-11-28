@@ -8,15 +8,15 @@ $InstallDir = Join-Path $env:USERPROFILE '.t3-claude-style'
 
 Write-Host "`n✦ 正在安装 T3 Claude Style..." -ForegroundColor Cyan
 
-# Check Node.js >= 22
+# Check Node.js >= 18
 $nodeCmd = Get-Command node -ErrorAction SilentlyContinue
 if (-not $nodeCmd) {
-  Write-Error "未检测到 Node.js，请先安装 Node.js >= 22 (https://nodejs.org/)。"
+  Write-Error "未检测到 Node.js，请先安装 Node.js >= 18 (https://nodejs.org/)。"
   exit 1
 }
 $nodeMajor = [int]((node -v).TrimStart('v').Split('.')[0])
-if ($nodeMajor -lt 22) {
-  Write-Error "当前 Node.js 版本为 $(node -v)，需要 Node.js >= 22。"
+if ($nodeMajor -lt 18) {
+  Write-Error "当前 Node.js 版本为 $(node -v)，需要 Node.js >= 18。"
   exit 1
 }
 

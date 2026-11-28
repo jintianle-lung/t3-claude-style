@@ -4,7 +4,18 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 
-const T3_USERDATA_DIR = path.join(os.homedir(), '.t3', 'userdata');
+function getT3UsageDirs(env = process.env, homedir = os.homedir(), platform = process.platform) {
+  const dirs = [];
+  const customHome = env.T3CODE_HOME && String(env.T3CODE_HOME).trim();
+  if (customHome) {
+    dirs.push(path.join(customHome, 'userdata'));
+  }
+  dirs.push(path.join(homedir, '.t3', 'userdata'));
+  if (platform === 'darwin') {
+    dirs.push(path.join(homedir, 'Library', 'Application Support', 't3code-v2'));
+  }
+  return Array.from(new Set(dirs));
+}
 
 let cachedMtimeMs = -1;
 let cachedFilePath = '';
@@ -46,22 +57,24 @@ function prettyModelId(raw) {
   return s;
 }
 
-function findLatestUsageCacheFile() {
-  try {
-    if (!fs.existsSync(T3_USERDATA_DIR)) return null;
-    const files = fs
-      .readdirSync(T3_USERDATA_DIR)
-      .filter((f) => /^usage-scan-cache-v\d+\.json$/i.test(f));
-    if (files.length === 0) return null;
-    files.sort((a, b) => {
-      const va = parseInt((a.match(/v(\d+)/i) || [])[1] || '0', 10);
-      const vb = parseInt((b.match(/v(\d+)/i) || [])[1] || '0', 10);
-      return vb - va;
-    });
-    return path.join(T3_USERDATA_DIR, files[0]);
-  } catch {
-    return null;
+function findLatestUsageCacheFile(opts = {}) {
+  const dirs = getT3UsageDirs(opts.env || process.env, opts.homedir || os.homedir(), opts.platform || process.platform);
+  for (const dir of dirs) {
+    try {
+      if (!fs.existsSync(dir)) continue;
+      const files = fs
+        .readdirSync(dir)
+        .filter((f) => /^usage-scan-cache-v\d+\.json$/i.test(f));
+      if (files.length === 0) continue;
+      files.sort((a, b) => {
+        const va = parseInt((a.match(/v(\d+)/i) || [])[1] || '0', 10);
+        const vb = parseInt((b.match(/v(\d+)/i) || [])[1] || '0', 10);
+        return vb - va;
+      });
+      return path.join(dir, files[0]);
+    } catch {}
   }
+  return null;
 }
 
 function loadT3UsageRecords() {
@@ -172,6 +185,7 @@ function loadT3UsageRecords() {
 }
 
 module.exports = {
+  getT3UsageDirs,
   findLatestUsageCacheFile,
   loadT3UsageRecords,
 };

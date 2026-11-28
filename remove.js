@@ -1,6 +1,6 @@
 // Stop the background watcher (if running) and cleanly remove T3 Claude Style from all T3 Code windows.
 const fs = require('fs');
-const { PID_FILE, readPort, listPages, CdpSession, REMOVE_EXPRESSION } = require('./cdp');
+const { PID_FILE, resolveActiveCdp, CdpSession, REMOVE_EXPRESSION } = require('./cdp');
 
 function stopWatcher() {
   let pid;
@@ -24,14 +24,13 @@ function stopWatcher() {
 
 (async () => {
   const stopped = stopWatcher();
-  const port = readPort();
-  if (!port) {
+  const active = await resolveActiveCdp();
+  if (!active) {
     if (!stopped) console.log('[*] 未发现运行中的 t3-claude-style 守护进程或调试端口');
     return;
   }
   try {
-    const pages = await listPages(port);
-    for (const page of pages) {
+    for (const page of active.pages) {
       try {
         const session = await CdpSession.connect(page.webSocketDebuggerUrl);
         try {

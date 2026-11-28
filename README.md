@@ -38,7 +38,7 @@
 
 ## 🚀 快速安装 / Quick Start
 
-> **前置条件 / Prerequisites**：已安装 **Node.js >= 22**（macOS 推荐 `brew install node`）与 **T3 Code (Beta)**（零第三方 npm 依赖）。
+> **前置条件 / Prerequisites**：已安装 **Node.js >= 18**（兼容 Node 18 / 20 / 22+，macOS 推荐 `brew install node`）与 **T3 Code (Beta)**（零第三方 npm 依赖）。
 
 ### 方式一：一行命令安装（推荐 · Windows / macOS / Linux）
 
@@ -67,9 +67,9 @@ npx github:jintianle-lung/t3-claude-style launch
 
 ### 方式三：下载绿色免安装包（Windows & macOS 双击即用）
 
-1. 前往本仓库右侧 [**Releases**](https://github.com/jintianle-lung/t3-claude-style/releases) 下载最新 `t3-claude-style-v1.2.2.zip` 并解压；
+1. 前往本仓库右侧 [**Releases**](https://github.com/jintianle-lung/t3-claude-style/releases) 下载最新 `t3-claude-style-v1.2.3.zip` 并解压；
 2. **Windows**：双击 `launch.bat` 启动并后台守护；双击 `autostart-on.bat` 开启开机自启；双击 `remove.bat` 无痕还原；
-3. **macOS（Apple Silicon & Intel）**：打开 `macos/` 目录，双击 `launch.command` 启动并后台守护；双击 `autostart-on.command` 开启 LaunchAgent 自启；双击 `remove.command` 无痕还原。
+3. **macOS（Apple Silicon & Intel）**：打开 `macos/` 目录，双击 `launch.command` 启动并后台守护；双击 `autostart-on.command` 开启 LaunchAgent 自启；双击 `diagnose.command` 可一键输出诊断报告；双击 `remove.command` 无痕还原。
 
 > **macOS 首次双击提示**：若 macOS 提示“无法打开未验证开发者的 `.command` 文件”，可在 Finder 中**右键 → 打开**，或在终端执行一次：
 > ```bash
@@ -88,6 +88,7 @@ npx github:jintianle-lung/t3-claude-style launch
 | `t3-claude-style watch` | 仅启动热更新守护（每 2 秒自动检测并注入新窗口，支持 `--detach`） |
 | `t3-claude-style inject` | 单次热注入当前已打开的 T3 Code 窗口 |
 | `t3-claude-style status` | 查看当前系统、T3 应用路径、CDP 端口、守护进程与自启状态 |
+| `t3-claude-style doctor` | 输出完整排错诊断报告（含进程、端口文件探测与最近日志） |
 | `t3-claude-style autostart on` | 开启开机自启（Windows 启动项 / macOS `LaunchAgent`） |
 | `t3-claude-style autostart off` | 关闭开机自启 |
 | `t3-claude-style remove` | 一键无痕移除注入，立即恢复 T3 Code 原生界面 |
