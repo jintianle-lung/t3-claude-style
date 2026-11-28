@@ -104,11 +104,16 @@
     return 'linux';
   }
 
+  function normalizeEffortStyle(raw) {
+    if (raw === 'native' || raw === 'claude' || raw === 'galaxy' || raw === 'comet' || raw === 'chatgpt') return raw;
+    return 'chatgpt';
+  }
+
   function applyRootAttrs() {
     const html = document.documentElement;
     if (!html) return;
     const palette = cfg.palette === 'obsidian' ? 'obsidian' : cfg.palette === 'host' ? 'host' : 'claude';
-    const effortStyle = cfg.effortSliderStyle === 'native' ? 'native' : cfg.effortSliderStyle === 'claude' ? 'claude' : 'chatgpt';
+    const effortStyle = normalizeEffortStyle(cfg.effortSliderStyle);
     html.setAttribute('data-t3-cs-style', '1');
     html.setAttribute('data-t3-cs-os', detectHostOs());
     html.setAttribute('data-t3-cs-palette', palette);
@@ -998,12 +1003,55 @@
 
   // ── 5. Codex Starry Effort Slider (Inline + Standalone Floating Popover) ─
   const activeEffortSliders = new WeakMap(); // radiogroup -> { el, sig, cancelRaf }
-  const boundSplitPickers = new WeakSet();
+  const boundSplitListeners = new Map(); // picker -> { onClick, onPointerDown }
   let effortStealthAnchor = null;
+  let effortStealthArmedAt = 0;
+
+  const STEALTH_INLINE_PROPS = [
+    ['position', 'relative'],
+    ['background', 'transparent'],
+    ['background-color', 'transparent'],
+    ['backdrop-filter', 'none'],
+    ['-webkit-backdrop-filter', 'none'],
+    ['filter', 'none'],
+    ['border', '0'],
+    ['box-shadow', 'none'],
+    ['padding', '0'],
+    ['overflow', 'visible'],
+    ['pointer-events', 'none'],
+  ];
+
+  function setPopupStealthInline(popup, enabled) {
+    if (!popup || !popup.style) return;
+    const pos = popup.closest ? popup.closest('[data-slot="popover-positioner"]') : null;
+    if (enabled) {
+      popup.setAttribute('data-t3-cs-stealth-popup', '1');
+      for (const [k, v] of STEALTH_INLINE_PROPS) popup.style.setProperty(k, v, 'important');
+      if (pos && pos.style) {
+        pos.style.setProperty('backdrop-filter', 'none', 'important');
+        pos.style.setProperty('-webkit-backdrop-filter', 'none', 'important');
+        pos.style.setProperty('background', 'transparent', 'important');
+        pos.style.setProperty('overflow', 'visible', 'important');
+      }
+    } else {
+      popup.removeAttribute('data-t3-cs-stealth-popup');
+      for (const [k] of STEALTH_INLINE_PROPS) popup.style.removeProperty(k);
+      popup.style.removeProperty('left');
+      popup.style.removeProperty('top');
+      if (pos && pos.style) {
+        pos.style.removeProperty('backdrop-filter');
+        pos.style.removeProperty('-webkit-backdrop-filter');
+        pos.style.removeProperty('background');
+        pos.style.removeProperty('overflow');
+      }
+    }
+  }
 
   function clearEffortStealth() {
     effortStealthAnchor = null;
+    effortStealthArmedAt = 0;
     document.documentElement?.removeAttribute('data-t3-cs-effort-stealth');
+    document.querySelectorAll('[data-t3-cs-stealth-popup="1"]').forEach((p) => setPopupStealthInline(p, false));
     document.querySelectorAll('.t3-cs-effort-floating').forEach((n) => {
       if (typeof n._cleanup === 'function') n._cleanup();
       n.remove();
@@ -1094,7 +1142,7 @@
       const initStep = steps[currentIdx] || steps[0];
       wrap.innerHTML = `
         <div class="t3-cs-codex-head">
-          <span class="t3-cs-codex-title">思考深度</span>
+          <span class="t3-cs-codex-title">${escapeHtml(titleLabel)}</span>
           <span class="t3-cs-codex-value">${escapeHtml(initStep.display)}</span>
         </div>
         <div class="t3-cs-claude-track" role="slider" tabindex="0" aria-valuemin="0" aria-valuemax="${maxIdx}" aria-valuenow="${currentIdx}" aria-valuetext="${escapeHtml(initStep.display)}">
@@ -1104,10 +1152,14 @@
           </div>
           <div class="t3-cs-claude-knob"></div>
         </div>
-        <div class="t3-cs-effort-chips">
+        ${
+          isCompact
+            ? ''
+            : `<div class="t3-cs-effort-chips">
           ${steps.map((s, i) => `<button type="button" class="t3-cs-effort-chip${i === currentIdx ? ' is-active' : ''}" data-idx="${i}">${escapeHtml(s.display)}</button>`).join('')}
         </div>
-        <div class="t3-cs-effort-desc">${escapeHtml(initStep.desc)}</div>
+        <div class="t3-cs-effort-desc">${escapeHtml(initStep.desc)}</div>`
+        }
       `;
 
       const valEl = wrap.querySelector('.t3-cs-codex-value');
@@ -1267,6 +1319,7 @@
       })
       .join('');
 
+    const isCanvasGalaxy = styleMode === 'galaxy' || styleMode === 'comet';
     const initStep = steps[currentIdx] || steps[0];
     wrap.innerHTML = `
       <div class="t3-cs-codex-head">
@@ -1274,6 +1327,7 @@
         <span class="t3-cs-codex-value">${escapeHtml(initStep.display)}</span>
       </div>
       <div class="t3-cs-codex-track" role="slider" tabindex="0" aria-label="${escapeHtml(titleLabel)}" aria-valuemin="0" aria-valuemax="${Math.max(0, count - 1)}" aria-valuenow="${currentIdx}" aria-valuetext="${escapeHtml(initStep.display)}">
+        ${isCanvasGalaxy ? '<canvas class="t3-cs-galaxy-canvas"></canvas>' : ''}
         <div class="t3-cs-codex-fill"></div>
         <div class="t3-cs-codex-energy"><div class="t3-cs-codex-sweep"></div></div>
         <div class="t3-cs-codex-stars">${starsHtml}</div>
@@ -1511,6 +1565,101 @@
       });
     });
 
+    let galaxyRaf = 0;
+    const galCanvas = isCanvasGalaxy ? wrap.querySelector('.t3-cs-galaxy-canvas') : null;
+    if (galCanvas) {
+      const gNoise = (i, s) => {
+        const v = Math.sin(i * 127.1 + s * 311.7) * 43758.5453;
+        return v - Math.floor(v);
+      };
+      const gStars = Array.from({ length: 94 }, (_, i) => ({
+        x: (i + gNoise(i, 1)) / 94,
+        y: 0.1 + 0.8 * gNoise(i, 2),
+        depth: i % 3,
+        phase: gNoise(i, 3) * Math.PI * 2,
+        r: 0.42 + 0.34 * (i % 3) + 0.24 * gNoise(i, 5),
+      }));
+      const drawGalaxy = (ts) => {
+        if (!wrap.isConnected) {
+          galaxyRaf = 0;
+          return;
+        }
+        const dpr = Math.min(2, window.devicePixelRatio || 1);
+        const w = track.clientWidth || 280;
+        const h = track.clientHeight || (isCompact ? 36 : 28);
+        const rw = Math.round(w * dpr);
+        const rh = Math.round(h * dpr);
+        if (galCanvas.width !== rw || galCanvas.height !== rh) {
+          galCanvas.width = rw;
+          galCanvas.height = rh;
+        }
+        const ctx = galCanvas.getContext('2d');
+        if (ctx) {
+          ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+          ctx.clearRect(0, 0, w, h);
+          const pct = effortCore.codexClamp01(motion.x);
+          const knobX = knobRadius + pct * Math.max(0, w - knobSize);
+          const fillW = Math.min(w, Math.max(knobRadius * 1.45, knobX + knobRadius * 0.45));
+          const t = motionReduced() ? 2.4 : ts / 1000;
+          const gradColors =
+            pct < 0.28
+              ? ['#1e3a8a', '#3b82f6', '#60a5fa']
+              : pct < 0.58
+              ? ['#312e81', '#4f46e5', '#818cf8']
+              : pct < 0.86
+              ? ['#3b1178', '#7c3aed', '#c084fc']
+              : ['#4c1d95', '#c026d3', '#f97316'];
+          ctx.save();
+          ctx.beginPath();
+          ctx.roundRect(0, 0, fillW, h, h / 2);
+          ctx.clip();
+          const gr = ctx.createLinearGradient(0, 0, fillW, 0);
+          gr.addColorStop(0, gradColors[0]);
+          gr.addColorStop(0.55, gradColors[1]);
+          gr.addColorStop(1, gradColors[2]);
+          ctx.fillStyle = gr;
+          ctx.fillRect(0, 0, fillW, h);
+
+          if (styleMode === 'galaxy') {
+            for (let r = 0; r < 2; r++) {
+              ctx.beginPath();
+              const yAt = (x) =>
+                h * (0.42 + r * 0.16 + 0.16 * Math.sin(x / 40 + t * 0.65 + r * 2.1) + 0.09 * Math.sin(x / 20 - t * 0.4));
+              ctx.moveTo(-4, yAt(-4));
+              for (let x = 0; x <= fillW + 6; x += 6) ctx.lineTo(x, yAt(x));
+              for (let x = fillW + 6; x >= -4; x -= 6) ctx.lineTo(x, yAt(x) + 4.5 + 2.2 * Math.sin(x / 28 + t));
+              ctx.closePath();
+              ctx.fillStyle = r === 0 ? 'rgba(255,240,255,0.22)' : 'rgba(173,211,255,0.18)';
+              ctx.fill();
+            }
+          } else {
+            const cg = ctx.createLinearGradient(Math.max(0, knobX - 160), 0, knobX, 0);
+            cg.addColorStop(0, 'rgba(255,255,255,0)');
+            cg.addColorStop(0.68, 'rgba(255,255,255,0.26)');
+            cg.addColorStop(1, 'rgba(255,255,255,0.78)');
+            ctx.fillStyle = cg;
+            ctx.fillRect(0, h / 2 - 2.2, knobX, 4.4);
+          }
+
+          for (const st of gStars) {
+            const spd = 6 + pct * 26 + st.depth * (5 + pct * 12);
+            const sx = ((st.x * w + t * spd) % (w + 4)) - 2;
+            if (sx > fillW - 3) continue;
+            const sy = st.y * h + Math.sin(t * 1.1 + st.phase) * (0.7 + st.depth * 0.3);
+            const al = 0.35 + 0.65 * (0.5 + 0.5 * Math.sin(t * 2.2 + st.phase));
+            ctx.fillStyle = `rgba(255,250,255,${al.toFixed(2)})`;
+            ctx.beginPath();
+            ctx.arc(sx, sy, st.r, 0, Math.PI * 2);
+            ctx.fill();
+          }
+          ctx.restore();
+        }
+        if (!motionReduced()) galaxyRaf = requestAnimationFrame(drawGalaxy);
+        else galaxyRaf = 0;
+      };
+      galaxyRaf = requestAnimationFrame(drawGalaxy);
+    }
+
     wrap._syncExternalIdx = (newIdx) => {
       if (pointerActive || dragging) return;
       if (newIdx !== currentIdx && newIdx >= 0 && newIdx < count) {
@@ -1521,6 +1670,8 @@
     wrap._cleanup = () => {
       if (rafId) cancelAnimationFrame(rafId);
       rafId = 0;
+      if (galaxyRaf) cancelAnimationFrame(galaxyRaf);
+      galaxyRaf = 0;
     };
     return wrap;
   }
@@ -1533,15 +1684,26 @@
       document.querySelector('[data-chat-provider-model-picker="true"]');
     if (!targetAnchor) return;
     const ancRect = targetAnchor.getBoundingClientRect();
-    const popRect = popupEl.getBoundingClientRect();
-    const w = floatingEl.offsetWidth || 318;
-    const desiredLeft = Math.max(12, Math.min(window.innerWidth - w - 12, ancRect.right - w + 10));
-    const dx = Math.round(desiredLeft - popRect.left);
-    floatingEl.style.left = `${dx}px`;
+    const compEl = document.querySelector('[data-slot="composer-host"]');
+    const compRect = compEl ? compEl.getBoundingClientRect() : null;
+    const posEl = (popupEl.closest && popupEl.closest('[data-slot="popover-positioner"]')) || popupEl.parentElement;
+    const posRect = posEl ? posEl.getBoundingClientRect() : popupEl.getBoundingClientRect();
+    const w = floatingEl.offsetWidth || 296;
+    const h = floatingEl.offsetHeight || 98;
+    const idealRight = compRect ? Math.min(compRect.right - 10, ancRect.right + 86) : ancRect.right + 72;
+    const desiredLeft = Math.max(12, Math.min(window.innerWidth - w - 12, idealRight - w));
+    const desiredBottom = ancRect.top - 10;
+    const desiredTop = Math.max(12, desiredBottom - h);
+    const dx = Math.round(desiredLeft - posRect.left);
+    const dy = Math.round(desiredTop - posRect.top);
+    popupEl.style.setProperty('position', 'relative', 'important');
+    popupEl.style.setProperty('left', `${dx}px`, 'important');
+    popupEl.style.setProperty('top', `${dy}px`, 'important');
+    floatingEl.style.left = '0px';
   }
 
   function syncModelPickerEffort() {
-    const styleMode = cfg.effortSliderStyle === 'native' ? 'native' : cfg.effortSliderStyle === 'claude' ? 'claude' : 'chatgpt';
+    const styleMode = normalizeEffortStyle(cfg.effortSliderStyle);
     const panes = Array.from(document.querySelectorAll('[data-model-picker-effort="true"]')).filter((pane) => {
       const pop = pane.closest('[data-slot="popover-popup"]');
       return !pop || (pop.hasAttribute('data-open') && !pop.hasAttribute('data-closed'));
@@ -1549,7 +1711,7 @@
     const isStealth = document.documentElement?.getAttribute('data-t3-cs-effort-stealth') === '1';
 
     if (panes.length === 0) {
-      if (isStealth) clearEffortStealth();
+      if (isStealth && Date.now() - effortStealthArmedAt > 360) clearEffortStealth();
       return;
     }
 
@@ -1563,7 +1725,7 @@
       const radioGroup = pane.querySelector('[role="radiogroup"]');
       const radios = radioGroup ? Array.from(radioGroup.querySelectorAll('button[role="radio"][data-effort-level]')) : [];
       if (!radioGroup || radios.length < 2) {
-        if (isStealth) clearEffortStealth();
+        if (isStealth && Date.now() - effortStealthArmedAt > 360) clearEffortStealth();
         const stale = pane.querySelector('.t3-cs-effort-inline');
         if (stale) {
           if (typeof stale._cleanup === 'function') stale._cleanup();
@@ -1605,6 +1767,8 @@
       };
 
       if (isStealth && popup) {
+        effortStealthArmedAt = 0;
+        setPopupStealthInline(popup, true);
         const floatingEl = buildCodexInlineSlider(radios, selectedIdx, styleMode, commitIdx, { compact: true });
         popup.appendChild(floatingEl);
         positionFloatingEffort(floatingEl, popup, effortStealthAnchor);
@@ -1615,6 +1779,7 @@
         });
         activeEffortSliders.set(radioGroup, { el: floatingEl, sig: levelsSig });
       } else {
+        if (popup) setPopupStealthInline(popup, false);
         const sliderEl = buildCodexInlineSlider(radios, selectedIdx, styleMode, commitIdx, { compact: false });
         radioGroup.parentElement.insertBefore(sliderEl, radioGroup);
         activeEffortSliders.set(radioGroup, { el: sliderEl, sig: levelsSig });
@@ -1623,66 +1788,64 @@
   }
 
   function bindSplitModelPicker(picker) {
-    if (!picker || boundSplitPickers.has(picker)) return;
-    boundSplitPickers.add(picker);
+    if (!picker || boundSplitListeners.has(picker)) return;
     let suppressNextClick = false;
 
-    picker.addEventListener(
-      'click',
-      (ev) => {
-        if (suppressNextClick) {
-          suppressNextClick = false;
-          ev.preventDefault();
-          ev.stopImmediatePropagation();
-        }
-      },
-      true
-    );
-
-    picker.addEventListener(
-      'pointerdown',
-      (ev) => {
-        if (ev.button !== 0) return;
+    const onClick = (ev) => {
+      if (destroyed) return;
+      if (suppressNextClick) {
         suppressNextClick = false;
-        const effortZone = ev.target && ev.target.closest ? ev.target.closest('[data-t3-cs-effort-zone="1"]') : null;
-        const isOpen = picker.hasAttribute('data-popup-open') || picker.getAttribute('aria-expanded') === 'true';
-        const isStealth = document.documentElement?.getAttribute('data-t3-cs-effort-stealth') === '1';
+        ev.preventDefault();
+        ev.stopImmediatePropagation();
+      }
+    };
 
-        if (effortZone) {
-          if (isOpen && isStealth) {
-            // Clicking effort zone again while floating slider is open -> let Base-UI toggle closed cleanly
-            return;
-          }
-          if (isOpen && !isStealth) {
-            // Full model picker is open -> switch right into floating effort slider without closing!
-            suppressNextClick = true;
-            ev.preventDefault();
-            ev.stopImmediatePropagation();
-            effortStealthAnchor = effortZone;
-            document.documentElement?.setAttribute('data-t3-cs-effort-stealth', '1');
-            syncModelPickerEffort();
-            return;
-          }
-          // Closed -> arm stealth mode so Base-UI opens invisibly and renders standalone starry slider
-          effortStealthAnchor = effortZone;
-          document.documentElement?.setAttribute('data-t3-cs-effort-stealth', '1');
+    const onPointerDown = (ev) => {
+      if (destroyed || ev.button !== 0) return;
+      suppressNextClick = false;
+      const effortZone = ev.target && ev.target.closest ? ev.target.closest('[data-t3-cs-effort-zone="1"]') : null;
+      const isOpen = picker.hasAttribute('data-popup-open') || picker.getAttribute('aria-expanded') === 'true';
+      const isStealth = document.documentElement?.getAttribute('data-t3-cs-effort-stealth') === '1';
+
+      if (effortZone && normalizeEffortStyle(cfg.effortSliderStyle) !== 'native') {
+        if (isOpen && isStealth) {
+          // Clicking effort zone again while floating slider is open -> let Base-UI toggle closed cleanly
           return;
         }
-
-        // Left zone (Provider icon + Model name) clicked
-        if (isOpen && isStealth) {
-          // Seamlessly reveal the full Provider & Model picker instead of closing
+        if (isOpen && !isStealth) {
+          // Full model picker is open -> switch right into floating effort slider without closing!
           suppressNextClick = true;
           ev.preventDefault();
           ev.stopImmediatePropagation();
-          clearEffortStealth();
+          effortStealthArmedAt = Date.now();
+          effortStealthAnchor = effortZone;
+          document.documentElement?.setAttribute('data-t3-cs-effort-stealth', '1');
           syncModelPickerEffort();
           return;
         }
+        // Closed -> arm stealth mode so Base-UI opens invisibly and renders standalone starry slider
+        effortStealthArmedAt = Date.now();
+        effortStealthAnchor = effortZone;
+        document.documentElement?.setAttribute('data-t3-cs-effort-stealth', '1');
+        return;
+      }
+
+      // Left zone (Provider icon + Model name) clicked
+      if (isOpen && isStealth) {
+        // Seamlessly reveal the full Provider & Model picker instead of closing
+        suppressNextClick = true;
+        ev.preventDefault();
+        ev.stopImmediatePropagation();
         clearEffortStealth();
-      },
-      true
-    );
+        syncModelPickerEffort();
+        return;
+      }
+      clearEffortStealth();
+    };
+
+    picker.addEventListener('click', onClick, true);
+    picker.addEventListener('pointerdown', onPointerDown, true);
+    boundSplitListeners.set(picker, { onClick, onPointerDown });
   }
 
   function syncComposerBadges() {
@@ -1904,9 +2067,11 @@
       {
         key: 'effortSliderStyle',
         title: '模型思考深度滑块',
-        desc: '将模型选择器右侧的推理强度升级为 Codex 星空滑块或 Claude 像素点阵滑块。',
+        desc: '点击模型右侧档位即可独立呼出，支持 4 套炫酷动效滑块或原生列表自由切换。',
         opts: [
           ['chatgpt', 'Codex 星空'],
+          ['galaxy', '银河星云'],
+          ['comet', '彗尾光带'],
           ['claude', 'Claude 像素'],
           ['native', '原生列表'],
         ],
@@ -2454,9 +2619,16 @@
         usageRecords = next.usageRecords;
         lastPanelRenderKey = '';
       }
-      cfg = loadSettings(next || cfg);
+      if (next && typeof next === 'object' && !next.language && !next.palette) {
+        cfg = { ...cfg, ...next };
+      } else {
+        cfg = loadSettings(next || cfg);
+      }
       applyRootAttrs();
       runSync();
+    },
+    setSetting(key, value) {
+      saveSetting(key, value);
     },
     getState() {
       return {
@@ -2490,6 +2662,11 @@
       unmountRipple();
       unmountHomePanel();
       unmountCrab();
+      for (const [el, h] of boundSplitListeners.entries()) {
+        el.removeEventListener('click', h.onClick, true);
+        el.removeEventListener('pointerdown', h.onPointerDown, true);
+      }
+      boundSplitListeners.clear();
       resetInlineEffortSliders();
       teardownSmoothCarets();
       document.querySelectorAll('.t3-cs-arc-svg, .t3-cs-arc-bubble, .t3-cs-arc-inline-host').forEach((n) => n.remove());

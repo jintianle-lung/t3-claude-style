@@ -19,9 +19,15 @@
   - 紧凑 3×2 横向键值 KPI 条（会话数 / 消息调用 / 总 Token / 活跃天数 / 高频时段 / 常用模型）；
   - 全宽 **32×7 等比正方形** 活跃热力图、书籍类比彩蛋与「模型」堆叠柱状图；
   - 新会话背景附带可交互的 ASCII 字符矩阵水波纹（点击空白处扩散）。
-- **🌌 模型胶囊左右热区拆分 + 独立「推理等级」星空滑块**：
-  - 原样保留 T3 Code 原生 Provider 图标；点击**左区（图标 + 模型名）**打开完整 Provider & 模型弹窗，点击**右区（如 `High`）**秒开紧贴正上方的 318px 独立星空滑块；
-  - 22 颗动态星粒漂移 + 蓝紫星云流光扫过 + 弹簧物理大白球握把，切换档位实时同步，支持键盘、`Esc`、外部点击与二次点击收起。
+- **🌌 模型胶囊左右热区拆分 + 5 款可选「推理等级」滑块**：
+  - 原样保留 T3 Code 原生 Provider 图标；点击**左区（图标 + 模型名）**打开完整 Provider & 模型弹窗，点击**右区（如 `High` / `Extra`）**秒开紧贴正上方的 296px 独立滑块（零左侧遮挡、零毛玻璃残影）；
+  - **5 种滑块样式一键随心切换**（前往 T3 Code「**设置 → 外观**」底部实时切换，或修改本地 `config.json` 的 `effortSliderStyle` 字段）：
+    - `chatgpt`（默认）：**Codex 星空** — 22 颗动态星粒漂移 + 蓝紫星云流光 + 弹簧物理白球握把；
+    - `galaxy`：**银河星云** — 60fps Canvas 94 颗三层视差星尘 + 双层动态极光星云带；
+    - `comet`：**彗尾光带** — 拖曳彗尾光束 + 随档位变色的能量流光；
+    - `claude`：**Claude 像素** — 经典紫色像素矩阵滑块（满档激活跳动像素点阵）；
+    - `native`：**原生列表** — 还原 T3 Code 原生单选列表。
+  - 切换档位实时同步，支持键盘、`Esc`、外部点击与二次点击收起。
 
 ![Split Model Pill & Starry Effort Slider](docs/preview-effort.png)
 
@@ -61,7 +67,7 @@ npx github:jintianle-lung/t3-claude-style launch
 
 ### 方式三：下载绿色免安装包（Windows & macOS 双击即用）
 
-1. 前往本仓库右侧 [**Releases**](https://github.com/jintianle-lung/t3-claude-style/releases) 下载最新 `t3-claude-style-v1.1.0.zip` 并解压；
+1. 前往本仓库右侧 [**Releases**](https://github.com/jintianle-lung/t3-claude-style/releases) 下载最新 `t3-claude-style-v1.2.0.zip` 并解压；
 2. **Windows**：双击 `launch.bat` 启动并后台守护；双击 `autostart-on.bat` 开启开机自启；双击 `remove.bat` 无痕还原；
 3. **macOS（Apple Silicon & Intel）**：打开 `macos/` 目录，双击 `launch.command` 启动并后台守护；双击 `autostart-on.command` 开启 LaunchAgent 自启；双击 `remove.command` 无痕还原。
 

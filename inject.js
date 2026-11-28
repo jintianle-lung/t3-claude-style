@@ -60,7 +60,8 @@ function updateConfigSetting(key, value) {
     homeRipple: (v) => typeof v === 'boolean',
     composerRestyle: (v) => typeof v === 'boolean',
     mascot: (v) => v === 'crab' || v === 'off',
-    effortSliderStyle: (v) => v === 'chatgpt' || v === 'claude' || v === 'native',
+    effortSliderStyle: (v) =>
+      v === 'chatgpt' || v === 'galaxy' || v === 'comet' || v === 'claude' || v === 'native',
     effortAccent: (v) => typeof v === 'boolean',
     smoothCaret: (v) => typeof v === 'boolean',
     sidebarRestyle: (v) => typeof v === 'boolean',
