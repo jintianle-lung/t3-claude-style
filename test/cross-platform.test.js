@@ -197,8 +197,11 @@ test('ui-runtime & style.css support macOS detection and responsive zoom/resolut
   assert.match(runtime, /electron-macos/);
   assert.match(runtime, /data-t3-cs-home-density/);
   assert.match(runtime, /dppx/);
-  assert.match(css, /justify-content:\s*safe center/);
+  assert.match(css, /(?:align-items|justify-content):\s*safe center/);
+  assert.match(css, /:not\(\[data-workspace-area="details"\]\)/);
   assert.match(css, /data-t3-cs-home-density="compact"/);
+  assert.match(css, /data-t3-cs-home-density="slim"/);
+  assert.match(css, /@container\s+t3-cs-home-card/);
 });
 
 test('macOS .command scripts and install.sh use LF line endings and bash shebang', () => {
