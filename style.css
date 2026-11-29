@@ -572,7 +572,7 @@ html[data-t3-cs-style][data-t3-cs-sidebar="on"] [data-t3-cs-arc-btn] {
 html[data-t3-cs-style][data-t3-cs-sidebar="on"] [data-t3-cs-arc-btn] > :not(.t3-cs-arc-svg) {
   display: none !important;
 }
-html[data-t3-cs-style][data-t3-cs-sidebar="on"] [data-t3-cs-arc-btn="new"] .t3-cs-arc-svg {
+html[data-t3-cs-style][data-t3-cs-sidebar="on"] [data-t3-cs-arc-btn="new"] .t3-cs-arc-svg[data-t3-cs-arc-kind="new"] {
   color: #ffffff !important;
   stroke: #ffffff !important;
 }
@@ -2362,14 +2362,16 @@ html[data-t3-cs-style] [contenteditable="true"][data-t3-cs-smooth-caret="1"] {
 }
 
 /* ── 10. Right Workspace Panel & Terminal Drawer Aesthetic Upgrade ──────── */
-/* Transform the stark right-hand workspace panel into a floating Claude editorial card */
+/* Keep inline panel flush with window top/right edges so fixed workspace & window controls align pixel-perfectly (zero overlap!) */
 html[data-t3-cs-style]:not([data-t3-cs-palette="host"]) [data-workspace-area="panel"][data-preview-panel-mode="inline"] {
-  margin: 6px 8px 8px 4px !important;
-  height: calc(100% - 14px) !important;
-  border-radius: 14px !important;
-  border: 1px solid var(--t3-cs-border-1) !important;
-  overflow: hidden !important;
-  box-shadow: 0 8px 28px rgba(20, 20, 19, 0.06), 0 1px 3px rgba(20, 20, 19, 0.03) !important;
+  margin: 0 !important;
+  height: 100% !important;
+  border-radius: 0 !important;
+  border-top: 0 !important;
+  border-right: 0 !important;
+  border-bottom: 0 !important;
+  border-left: 1px solid var(--t3-cs-border-1) !important;
+  box-shadow: -4px 0 20px rgba(20, 20, 19, 0.04) !important;
 }
 
 html:not(.dark)[data-t3-cs-style][data-t3-cs-palette="claude"] [data-workspace-area="panel"][data-preview-panel-mode="inline"] {
@@ -2382,12 +2384,12 @@ html:not(.dark)[data-t3-cs-style][data-t3-cs-palette="obsidian"] [data-workspace
 
 html.dark[data-t3-cs-style][data-t3-cs-palette="claude"] [data-workspace-area="panel"][data-preview-panel-mode="inline"] {
   background: #1d1d1c !important;
-  box-shadow: 0 12px 34px rgba(0, 0, 0, 0.42), inset 0 1px 0 rgba(255, 255, 255, 0.04) !important;
+  box-shadow: -6px 0 26px rgba(0, 0, 0, 0.32) !important;
 }
 
 html.dark[data-t3-cs-style][data-t3-cs-palette="obsidian"] [data-workspace-area="panel"][data-preview-panel-mode="inline"] {
   background: #171a22 !important;
-  box-shadow: 0 12px 34px rgba(0, 0, 0, 0.44) !important;
+  box-shadow: -6px 0 26px rgba(0, 0, 0, 0.34) !important;
 }
 
 /* Smooth terracotta drag-resize hairline on panel left edge */
@@ -2397,12 +2399,8 @@ html[data-t3-cs-style] [data-workspace-area="panel"] [role="separator"]:active >
   width: 2px !important;
 }
 
-/* Right panel top tabbar */
+/* Right panel top tabbar — NEVER override native padding-right (pr-28 / wco:pr-(--workspace-native-controls-inset)) or height! */
 html[data-t3-cs-style] [data-right-panel-tabbar="true"] {
-  height: 40px !important;
-  min-height: 40px !important;
-  padding-left: 10px !important;
-  padding-right: 8px !important;
   border-bottom: 1px solid var(--t3-cs-border-1) !important;
   background: color-mix(in srgb, var(--t3-cs-composer-bg) 58%, transparent) !important;
 }

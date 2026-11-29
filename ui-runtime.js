@@ -2371,6 +2371,32 @@
     return '';
   }
 
+  function makeArcNewThreadSvg() {
+    return `<svg class="t3-cs-arc-svg" data-t3-cs-arc-kind="new" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="#ffffff" stroke-width="2.5" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>`;
+  }
+
+  function mountArcButtonSvg(btn, attrName, kind, svgMarkup, position = 'beforeend') {
+    if (!btn) return;
+    if (btn.getAttribute(attrName) !== kind) {
+      btn.setAttribute(attrName, kind);
+    }
+    const existing = btn.querySelector(':scope > .t3-cs-arc-svg');
+    if (existing && existing.getAttribute('data-t3-cs-arc-kind') === kind) return;
+    btn.querySelectorAll(':scope > .t3-cs-arc-svg').forEach((n) => n.remove());
+    btn.insertAdjacentHTML(position, svgMarkup);
+    const inserted =
+      position === 'afterbegin'
+        ? btn.querySelector(':scope > .t3-cs-arc-svg:first-of-type')
+        : btn.querySelector(':scope > .t3-cs-arc-svg:last-of-type');
+    if (inserted) inserted.setAttribute('data-t3-cs-arc-kind', kind);
+  }
+
+  function clearArcButton(btn) {
+    if (!btn) return;
+    btn.removeAttribute('data-t3-cs-arc-btn');
+    btn.querySelectorAll(':scope > .t3-cs-arc-svg').forEach((n) => n.remove());
+  }
+
   function syncSidebarArcIcons() {
     if (destroyed || cfg.sidebarRestyle === false) {
       document.querySelectorAll('.t3-cs-arc-svg, .t3-cs-arc-bubble, .t3-cs-arc-inline-host').forEach((n) => n.remove());
@@ -2385,30 +2411,47 @@
     }
     const sb = document.querySelector('[data-slot="sidebar-inner"]');
     if (sb) {
-      // 1. Top toolbar buttons right next to search box (works whether unfiltered "项目" or filtered "项目：workspace")
+      // 1. Top toolbar buttons right next to search box — identify strictly by semantic icon/aria-label
+      //    (NEVER by array index, which breaks when search clear button appears or during initial hydration!)
       const searchBox = sb.querySelector('div:has(> svg.lucide-search):has(> [data-slot="input-control"])');
       const topBar = searchBox?.parentElement;
-      const topBtns = topBar ? Array.from(topBar.querySelectorAll('button')) : [];
-      const projBtn = topBtns[0] || sb.querySelector('button[aria-label^="项目"], button[aria-label^="Project"]');
-      const newBtn = topBtns[1] || sb.querySelector('button[aria-label="新建会话"], button[aria-label="New thread"], button[aria-label="New chat"]');
-      if (projBtn) {
-        if (projBtn.getAttribute('data-t3-cs-arc-btn') !== 'projects') {
-          projBtn.setAttribute('data-t3-cs-arc-btn', 'projects');
-        }
-        if (!projBtn.querySelector(':scope > .t3-cs-arc-svg')) {
-          projBtn.insertAdjacentHTML('beforeend', makeArcAllProjectsSvg());
+      const candidateBtns = topBar
+        ? Array.from(topBar.querySelectorAll('button')).filter((b) => !searchBox || !searchBox.contains(b))
+        : [];
+      let projBtn = null;
+      let newBtn = null;
+      for (const b of candidateBtns) {
+        const aria = (b.getAttribute('aria-label') || b.getAttribute('title') || '').trim();
+        const nativeSvgCls = b.querySelector('svg:not(.t3-cs-arc-svg)')?.getAttribute('class') || '';
+        const isNew =
+          /lucide-square-pen|lucide-pen-square|lucide-plus/i.test(nativeSvgCls) ||
+          /^(新建|New\s*(thread|chat|session))/i.test(aria);
+        const isProj =
+          /lucide-folder|lucide-layout-grid/i.test(nativeSvgCls) ||
+          /^(项目|Projects?\b)/i.test(aria);
+        if (isNew && !newBtn) {
+          newBtn = b;
+        } else if (isProj && !projBtn) {
+          projBtn = b;
+        } else if (b.hasAttribute('data-t3-cs-arc-btn')) {
+          clearArcButton(b);
         }
       }
+      if (!projBtn) {
+        projBtn = sb.querySelector('button[aria-label^="项目"], button[aria-label^="Project"]');
+      }
+      if (!newBtn) {
+        newBtn = sb.querySelector('button[aria-label="新建会话"], button[aria-label="New thread"], button[aria-label="New chat"]');
+      }
+      // Also strip any mistakenly tagged button inside searchBox (e.g., search clear X button)
+      if (searchBox) {
+        searchBox.querySelectorAll('[data-t3-cs-arc-btn]').forEach((b) => clearArcButton(b));
+      }
+      if (projBtn && projBtn !== newBtn) {
+        mountArcButtonSvg(projBtn, 'data-t3-cs-arc-btn', 'projects', makeArcAllProjectsSvg(), 'beforeend');
+      }
       if (newBtn) {
-        if (newBtn.getAttribute('data-t3-cs-arc-btn') !== 'new') {
-          newBtn.setAttribute('data-t3-cs-arc-btn', 'new');
-        }
-        if (!newBtn.querySelector(':scope > .t3-cs-arc-svg')) {
-          newBtn.insertAdjacentHTML(
-            'beforeend',
-            `<svg class="t3-cs-arc-svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#ffffff" stroke-width="2.5" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>`
-          );
-        }
+        mountArcButtonSvg(newBtn, 'data-t3-cs-arc-btn', 'new', makeArcNewThreadSvg(), 'beforeend');
       }
 
       // 2. Project Folders & Draft Project Badge (including newly created projects with <img> favicons AND 无项目)
@@ -2474,8 +2517,14 @@
 
       // 3.5 Settled Shelf ("已收尾") Archive Box Icon
       const settledBtn = sb.querySelector('[data-testid="sidebar-settled-shelf-toggle"]');
-      if (settledBtn && !settledBtn.querySelector(':scope > .t3-cs-arc-svg')) {
-        settledBtn.insertAdjacentHTML('afterbegin', makeArcFooterSvg('archive'));
+      if (settledBtn) {
+        const existingArc = settledBtn.querySelector(':scope > .t3-cs-arc-svg');
+        if (!existingArc || existingArc.getAttribute('data-t3-cs-arc-kind') !== 'archive') {
+          settledBtn.querySelectorAll(':scope > .t3-cs-arc-svg').forEach((n) => n.remove());
+          settledBtn.insertAdjacentHTML('afterbegin', makeArcFooterSvg('archive'));
+          const ins = settledBtn.querySelector(':scope > .t3-cs-arc-svg:first-of-type');
+          if (ins) ins.setAttribute('data-t3-cs-arc-kind', 'archive');
+        }
       }
 
       // 3.6 Bottom Sidebar Footer Dock (Settings / PR / Issues / Usage / Check Updates)
@@ -2492,12 +2541,7 @@
           else if (/用量|Usage/i.test(aria) || /lucide-chart-no-axes-column/.test(svgCls)) kind = 'usage';
           else if (/更新|Update|Refresh/i.test(aria) || /lucide-refresh-cw/.test(svgCls)) kind = 'update';
           if (!kind) continue;
-          if (fb.getAttribute('data-t3-cs-arc-foot-btn') !== kind) {
-            fb.setAttribute('data-t3-cs-arc-foot-btn', kind);
-          }
-          if (!fb.querySelector(':scope > .t3-cs-arc-svg')) {
-            fb.insertAdjacentHTML('beforeend', makeArcFooterSvg(kind));
-          }
+          mountArcButtonSvg(fb, 'data-t3-cs-arc-foot-btn', kind, makeArcFooterSvg(kind), 'beforeend');
         }
       }
     }

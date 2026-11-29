@@ -353,6 +353,25 @@ test('ui-runtime & style.css support macOS detection and responsive zoom/resolut
   assert.match(css, /@container\s+t3-cs-home-card/);
 });
 
+test('sidebar top buttons use semantic matching + kind-verified SVG and right-panel tabbar preserves native right inset', () => {
+  const runtime = fs.readFileSync(path.join(__dirname, '..', 'ui-runtime.js'), 'utf8');
+  const css = fs.readFileSync(path.join(__dirname, '..', 'style.css'), 'utf8');
+
+  // Guard against search-clear button hijacking topBtns[0]/topBtns[1]
+  assert.equal(/topBtns\[0\]|topBtns\[1\]/.test(runtime), false, 'Must not index topBtns[0]/[1]');
+  assert.match(runtime, /function mountArcButtonSvg/);
+  assert.match(runtime, /data-t3-cs-arc-kind/);
+  assert.match(runtime, /!searchBox \|\| !searchBox\.contains\(b\)/);
+
+  // Guard against right-panel tabbar overlapping fixed top-right workspace/window controls
+  const tabbarBlock = css.match(/\[data-right-panel-tabbar="true"\]\s*\{[^}]*\}/);
+  assert.ok(tabbarBlock, 'Expected [data-right-panel-tabbar="true"] block in style.css');
+  assert.equal(/padding-right\s*:/.test(tabbarBlock[0]), false, 'Must NOT override native right-panel tabbar padding-right');
+  const panelBlock = css.match(/\[data-workspace-area="panel"\]\[data-preview-panel-mode="inline"\]\s*\{[^}]*\}/);
+  assert.ok(panelBlock, 'Expected inline panel block in style.css');
+  assert.match(panelBlock[0], /margin:\s*0\s*!important/);
+});
+
 test('macOS .command scripts and install.sh use LF endings, BSD-safe sort (no sort -V), and Node >= 18', () => {
   const root = path.resolve(__dirname, '..');
   const unixScripts = [
