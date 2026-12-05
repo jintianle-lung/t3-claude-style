@@ -332,6 +332,7 @@ test('REMOVE_EXPRESSION cleans up data-t3-cs-os along with all injected attribut
   assert.match(cdp.REMOVE_EXPRESSION, /'data-t3-cs-effort-stealth'/);
   assert.match(cdp.REMOVE_EXPRESSION, /'data-t3-cs-split'/);
   assert.match(cdp.REMOVE_EXPRESSION, /'data-t3-cs-arc-btn'/);
+  assert.match(cdp.REMOVE_EXPRESSION, /removeAttribute\('data-t3-cs-draft-branch-in-composer'\)/);
 });
 
 test('ui-runtime handles multiple model pickers (center + right side-chat panel)', () => {

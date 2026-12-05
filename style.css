@@ -2547,3 +2547,102 @@ html[data-t3-cs-style] [data-thread-terminal-drawer] button {
   border-radius: 7px !important;
 }
 
+/* Dock inline project details below the draft composer, in its native content lane. */
+html[data-t3-cs-style][data-t3-cs-home="studio"]
+  [data-chat-canvas="true"]:has(> [data-workspace-area="composer"] [data-t3-cs-home-stage="1"]):has(> [data-thread-details-panel="inline"]) {
+  --studio-lane-gutter: .75rem;
+  display: grid;
+  grid-template: minmax(0, 1fr) auto auto minmax(0, 1fr) / minmax(0, 1fr);
+  overflow-y: auto;
+
+  @media (width >= 640px) {
+    --studio-lane-gutter: 3rem;
+  }
+
+  > [data-workspace-area="conversation"] {
+    position: absolute !important;
+    inset: 0;
+  }
+
+  > [data-workspace-area="composer"] {
+    grid-area: 2 / 1;
+    position: relative !important;
+    inset: auto !important;
+    padding-bottom: 0 !important;
+    overflow: visible !important;
+  }
+
+  [data-chat-composer-stack] > div > div[aria-hidden="true"]:last-child:empty {
+    height: calc(env(safe-area-inset-bottom, 0px) + .75rem);
+  }
+
+  > [data-thread-details-panel="inline"] {
+    grid-area: 3 / 1;
+    position: relative !important;
+    inset: auto !important;
+    box-sizing: border-box;
+    width: 100% !important;
+    min-width: 0;
+    max-height: none !important;
+    padding-inline: calc(env(safe-area-inset-left, 0px) + var(--studio-lane-gutter) + var(--chat-lane-inset-start, 0px))
+                    calc(env(safe-area-inset-right, 0px) + var(--studio-lane-gutter) + var(--chat-lane-inset-end, 0px));
+    padding-bottom: 18px;
+  }
+
+  > [data-thread-details-panel="inline"] > [data-thread-details-card="true"] {
+    width: 100%;
+    max-width: var(--chat-content-max-width, 100%);
+    max-height: none !important;
+    margin-inline: auto;
+    box-sizing: border-box;
+    border: 1px solid var(--t3-cs-border-1);
+    border-radius: 14px;
+    background: var(--t3-cs-composer-bg) !important;
+    box-shadow: none !important;
+  }
+
+  [class~="group/details-items"] {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    padding: 5px;
+  }
+
+  [class~="group/details-items"] > section {
+    flex: 1 1 14rem;
+    min-width: 0;
+    padding: 3px 5px 5px;
+    border: 0;
+    border-radius: 9px;
+    background: color-mix(in srgb, var(--t3-cs-pill-bg) 52%, transparent);
+  }
+
+  [class~="group/details-items"] > section > div:has(> h3) {
+    display: flex;
+    min-height: 22px;
+    margin-bottom: 0;
+    padding-inline: 9px;
+    color: var(--muted-foreground);
+  }
+
+  [class~="group/details-items"] h3 {
+    font-size: 11px;
+    font-weight: 500;
+  }
+
+  [class~="group/details-items"] :is(button, [role="group"]) {
+    min-width: 0;
+    max-width: 100%;
+    font-size: 12px;
+  }
+
+  [class~="group/details-items"] button {
+    min-height: 28px;
+  }
+
+  > [data-thread-details-panel="inline"][data-t3-cs-draft-branch-in-composer]
+    [data-thread-panel-run-context] button[role="combobox"]:has(.lucide-git-branch) {
+    display: none;
+  }
+}
+

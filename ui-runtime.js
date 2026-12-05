@@ -2604,6 +2604,26 @@
   let pollTimer = null;
   let canvasRo = null;
   let observedCanvasEl = null;
+  let draftDetailsPanel = null;
+
+  function syncDraftDetailsBranch() {
+    const stage = document.querySelector('[data-chat-canvas="true"] > [data-workspace-area="composer"] [data-t3-cs-home-stage="1"]');
+    const composer = stage?.closest('[data-workspace-area="composer"]');
+    const panel = composer?.parentElement.querySelector(':scope > [data-thread-details-panel="inline"]');
+    const attr = 'data-t3-cs-draft-branch-in-composer';
+    if (draftDetailsPanel && draftDetailsPanel !== panel) draftDetailsPanel.removeAttribute(attr);
+    draftDetailsPanel = panel;
+    if (!panel) return;
+
+    // Keep the fallback branch picker when the composer control is hidden or disabled.
+    const controls = composer.querySelectorAll('[data-slot="composer-context-strip"] button[role="combobox"]:enabled:has(.lucide-git-branch)');
+    const hasVisiblePicker = Array.from(controls).some((button) => {
+      const bounds = button.getBoundingClientRect();
+      return bounds.width > 0 && bounds.height > 0 &&
+        !button.closest('[inert]') && getComputedStyle(button).visibility === 'visible';
+    });
+    panel.toggleAttribute(attr, hasVisiblePicker);
+  }
 
   function syncCanvasViewportFit() {
     const html = document.documentElement;
@@ -2638,6 +2658,7 @@
     syncRipple();
     if (rippleMount && typeof rippleMount.relayout === 'function') rippleMount.relayout();
     renderHomePanel(false);
+    syncDraftDetailsBranch();
     syncCrab();
     syncModelPickerEffort();
     syncComposerBadges();
@@ -2676,7 +2697,10 @@
     childList: true,
     subtree: true,
     attributes: true,
-    attributeFilter: ['class', 'aria-checked', 'aria-expanded', 'aria-current', 'data-theme-id', 'data-popup-open', 'data-open', 'data-closed'],
+    attributeFilter: [
+      'class', 'aria-checked', 'aria-expanded', 'aria-current', 'data-theme-id', 'data-popup-open', 'data-open', 'data-closed',
+      'data-thread-details-panel', 'disabled', 'hidden', 'inert',
+    ],
   });
 
   const onHashChange = () => scheduleSync();
@@ -2853,6 +2877,7 @@
       document.querySelectorAll('[data-t3-cs-effort]').forEach((n) => n.removeAttribute('data-t3-cs-effort'));
       document.documentElement?.removeAttribute('data-t3-cs-canvas-cramped');
       document.documentElement?.removeAttribute('data-t3-cs-home-density');
+      draftDetailsPanel?.removeAttribute('data-t3-cs-draft-branch-in-composer');
       document.getElementById(SETTINGS_SEC_ID)?.remove();
     },
   };

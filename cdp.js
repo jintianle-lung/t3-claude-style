@@ -10,7 +10,7 @@ const { execFileSync, spawn } = require('child_process');
 const { loadT3UsageRecords } = require('./t3-usage-loader');
 
 const STYLE_ID = 't3-claude-style-css';
-const PLUGIN_VERSION = '1.2.4';
+const PLUGIN_VERSION = require('./package.json').version;
 const SETTING_BINDING = '__t3ClaudeStyleSetting';
 const MAC_BUNDLE_ID = 'com.t3tools.t3code';
 const MAC_BUNDLE_IDS = ['com.t3tools.t3code', 'com.t3tools.t3code.dev'];
@@ -725,6 +725,9 @@ const REMOVE_EXPRESSION = `(() => {
   const nodes = document.querySelectorAll(
     'style#${STYLE_ID}, .t3-cs-home-panel-seat, .t3-cs-ripple-host, .t3-cs-ripple-canvas, .t3-cs-crab, .t3-cs-effort-inline, .t3-cs-effort-floating, .t3-cs-effort-popover, .t3-cs-smooth-caret, .t3-cs-arc-svg, .t3-cs-arc-bubble, .t3-cs-arc-inline-host, #t3-cs-settings-sec'
   );
+  document.querySelectorAll('[data-t3-cs-draft-branch-in-composer]').forEach((node) => {
+    node.removeAttribute('data-t3-cs-draft-branch-in-composer');
+  });
   nodes.forEach((n) => n.remove());
   [
     'data-t3-cs-effort-wrapped',
