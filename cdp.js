@@ -10,7 +10,7 @@ const { execFileSync, spawn } = require('child_process');
 const { loadT3UsageRecords } = require('./t3-usage-loader');
 
 const STYLE_ID = 't3-claude-style-css';
-const PLUGIN_VERSION = require('./package.json').version;
+const PLUGIN_VERSION = JSON.parse(fs.readFileSync(path.join(__dirname, 'package.json'), 'utf8')).version;
 const SETTING_BINDING = '__t3ClaudeStyleSetting';
 const MAC_BUNDLE_ID = 'com.t3tools.t3code';
 const MAC_BUNDLE_IDS = ['com.t3tools.t3code', 'com.t3tools.t3code.dev'];

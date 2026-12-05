@@ -326,6 +326,18 @@ test('t3-usage-loader honors T3CODE_HOME and macOS fallback paths', () => {
   assert.equal(dirs[2], path.join('/Users/alice', 'Library', 'Application Support', 't3code-v2'));
 });
 
+test('injection verification rejects failed or incomplete initialization', async () => {
+  const sessionWith = (result) => ({ evaluate: async () => result });
+  const ready = { status: 'ok', state: { hasHomePanel: false } };
+  assert.equal(await inject.evaluateInjection(sessionWith(ready), ''), ready);
+  await assert.rejects(
+    inject.evaluateInjection(sessionWith({ status: 'error: forced style failure', state: null }), ''),
+    /forced style failure/
+  );
+  await assert.rejects(inject.evaluateInjection(sessionWith({ status: 'deferred', state: null }), ''), /deferred/);
+  await assert.rejects(inject.evaluateInjection(sessionWith({ status: 'ok', state: null }), ''), /未完成/);
+});
+
 test('REMOVE_EXPRESSION cleans up data-t3-cs-os along with all injected attributes', () => {
   assert.match(cdp.REMOVE_EXPRESSION, /'data-t3-cs-os'/);
   assert.match(cdp.REMOVE_EXPRESSION, /'data-t3-cs-style'/);

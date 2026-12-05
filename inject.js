@@ -93,6 +93,14 @@ async function waitForActiveCdp(timeoutMs = 12000, requirePages = true) {
   return lastFound;
 }
 
+async function evaluateInjection(session, expression) {
+  const result = await session.evaluate(expression);
+  if (result?.status !== 'ok' || !result.state) {
+    throw new Error(`主题初始化未完成 (${result?.status || '无状态'})`);
+  }
+  return result;
+}
+
 async function injectOnce(preResolvedActive = null) {
   const active = preResolvedActive || (await resolveActiveCdp());
   if (!active) {
@@ -108,7 +116,7 @@ async function injectOnce(preResolvedActive = null) {
   for (const page of active.pages) {
     const session = await CdpSession.connect(page.webSocketDebuggerUrl);
     try {
-      const res = await session.evaluate(expr);
+      const res = await evaluateInjection(session, expr);
       log(`[✓] ${shortTitle(page)} (t3-claude-style ${res.version} · 状态: ${res.status})`);
     } finally {
       session.close();
@@ -316,7 +324,7 @@ async function watch() {
       .send('Page.addScriptToEvaluateOnNewDocument', { source: expr })
       .catch(() => ({ identifier: null }));
     entry.scriptId = res && res.identifier ? res.identifier : null;
-    return await entry.session.evaluate(expr);
+    return evaluateInjection(entry.session, expr);
   }
 
   async function attach(page) {
@@ -348,7 +356,12 @@ async function watch() {
       log(`[✓] 已注入 t3-claude-style: ${shortTitle(page)} (${res.status})`);
     } catch (err) {
       const entry = attached.get(page.id);
-      if (entry) entry.session.close();
+      if (entry) {
+        if (entry.scriptId) {
+          await entry.session.send('Page.removeScriptToEvaluateOnNewDocument', { identifier: entry.scriptId }).catch(() => {});
+        }
+        entry.session.close();
+      }
       attached.delete(page.id);
       log(`[!] 注入失败，稍后重试: ${shortTitle(page)} — ${err.message}`);
     }
@@ -443,7 +456,9 @@ async function watch() {
           try {
             await apply(entry);
             n++;
-          } catch {}
+          } catch (err) {
+            log(`[!] 热更新失败: ${err.message}`);
+          }
         }
         log(`[↻] ${filename} 已变更，已热更新 ${n} 个窗口`);
       }, 180);
@@ -484,6 +499,7 @@ if (require.main === module) {
 }
 
 module.exports = {
+  evaluateInjection,
   resolveRunPlan,
   getWatchExitSignals,
   updateConfigSetting,

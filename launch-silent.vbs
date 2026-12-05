@@ -7,5 +7,4 @@ Set procEnv = shell.Environment("PROCESS")
 On Error Resume Next
 procEnv.Remove "ELECTRON_RUN_AS_NODE"
 On Error GoTo 0
-shell.Run "node """ & dir & "\inject.js"" --launch --relaunch", 0, True
-shell.Run "node """ & dir & "\inject.js"" --watch --replace", 0, False
+WScript.Quit shell.Run("node """ & dir & "\bin\cli.js"" launch --detach", 0, True)
